@@ -76,7 +76,7 @@ class _OsdPill extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: 16 * scale, vertical: 12 * scale),
         decoration: BoxDecoration(
           color: OsdToast._plate,
-          borderRadius: BorderRadius.circular(16 * scale),
+          borderRadius: uiTheme.borderRadius(16 * scale),
           border: Border.all(color: msg.isError ? OsdToast._errorColor.withValues(alpha: 0.55) : PlayerTones.pillLine),
         ),
         child: IntrinsicWidth(
@@ -108,7 +108,7 @@ class _OsdPill extends StatelessWidget {
                     if (progress != null) ...[
                       SizedBox(height: 8 * scale),
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(2 * scale),
+                        borderRadius: uiTheme.borderRadius(2 * scale),
                         child: SizedBox(
                           height: 3 * scale,
                           child: Stack(
@@ -156,19 +156,24 @@ class _OverlayKeyCap extends StatelessWidget {
     return Container(
       constraints: BoxConstraints(minWidth: 22 * scale),
       padding: EdgeInsets.symmetric(horizontal: 7 * scale, vertical: 3 * scale),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.10),
         borderRadius: uiTheme.borderRadius(6 * scale),
         border: Border.all(color: Colors.white.withValues(alpha: 0.20)),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontFamily: 'Arial',
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 11 * scale,
+      // Centred without growing: a Container's own alignment takes all the height it is offered, and in the toast's
+      // row that is the whole screen (the key caps stretched the toast from top to bottom)
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          text,
+          style: TextStyle(
+            fontFamily: 'Arial',
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 11 * scale,
+          ),
         ),
       ),
     );

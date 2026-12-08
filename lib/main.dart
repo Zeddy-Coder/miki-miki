@@ -18,7 +18,9 @@ import 'services/episode_alerts.dart';
 import 'services/hikka_api.dart';
 import 'services/hikka_disk_cache.dart';
 import 'services/hikka_lists.dart';
+import 'services/hikka_nav.dart';
 import 'services/media_controls.dart';
+import 'services/mpv_engines.dart';
 import 'services/network_status.dart';
 import 'services/push_notifications.dart';
 import 'services/settings_sync.dart';
@@ -28,6 +30,7 @@ import 'services/thumbnail_service.dart';
 import 'services/ui_theme_service.dart';
 import 'utils/platform_info.dart';
 import 'widgets/app_ui_kit.dart';
+import 'widgets/app_zoom.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +47,10 @@ void main() async {
   );
   AppDiagnostics.instance.install();
   AppLog.i('застосунок', 'запуск ${AppDiagnostics.build}');
+  // Android: the mpv engines a Flutter engine gone from this very process left open are closed before any player
+  // is made (FFmpeg would keep logging to them, into the dead isolate)
+  if (AppPlatform.isAndroid) await MpvEngines.sweep();
+  if (AppPlatform.isMobile) AppZoom.factor.value = StorageService.getPhoneUiScale(); // «Масштаб інтерфейсу»
   await ThumbnailService.init(); // Video preview cache
   uiTheme.init(); // Global theme initialization
   HikkaApi.instance.disk = HikkaDiskCache(); // Hikka responses on disk: start from the stored copy, refresh in the background
@@ -98,37 +105,19 @@ void main() async {
     builder: (context, _) => MaterialApp(
     title: AppIdentity.name,
     debugShowCheckedModeBanner: false,
-    navigatorObservers: [AppNavObserver()],
-    // Phone: a large system font must not break panels with a fixed height
+    navigatorObservers: [AppNavObserver(), TypingReleaseObserver()],
+    // Phone: a large system font must not break panels with a fixed height; the person's interface scale applies to
+    // the whole app (AppZoom)
     builder: (context, child) {
       if (!AppPlatform.isMobile || child == null) return child ?? const SizedBox.shrink();
       final mq = MediaQuery.of(context);
       return MediaQuery(
         data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.25)),
-        child: child,
+        child: AppZoom(child: child),
       );
     },
     scrollBehavior: const AppScrollBehavior(),
-    // Standard Material widgets (text selection, indicators, cursor) take their accent color from the app theme
-    theme: ThemeData.dark().copyWith(
-      scaffoldBackgroundColor: Colors.black,
-      colorScheme: ThemeData.dark().colorScheme.copyWith(
-            primary: uiTheme.accentColor,
-            onPrimary: uiTheme.onAccent,
-            secondary: uiTheme.accentColor,
-          ),
-      textSelectionTheme: TextSelectionThemeData(
-        cursorColor: uiTheme.accentColor,
-        selectionColor: uiTheme.accentColor.withValues(alpha: 0.35),
-        selectionHandleColor: uiTheme.accentColor,
-      ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(color: uiTheme.accentColor),
-      textTheme: const TextTheme().apply(
-        fontFamily: 'Arial',
-        bodyColor: Colors.white,
-        displayColor: Colors.white,
-      ),
-    ),
+    theme: uiTheme.materialTheme,
     home: const PlayerScreen(),
   )));
 }

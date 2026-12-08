@@ -17,6 +17,7 @@ import 'hikka_common.dart';
 import 'hikka_list_sheet.dart';
 import 'hikka_my_list_bar.dart';
 import 'hikka_watch_dialogs.dart';
+import '../app_hover.dart';
 
 /// How far the person got in a title: the Hikka list counter or the local marks, whichever is larger
 int hikkaSeenEpisodes(HikkaAnime a) {
@@ -207,8 +208,11 @@ class HikkaAnimeCard extends StatelessWidget {
         borderRadius: r,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Column(
+        hoverColor: Colors.transparent,
+        // The poster zooms in and brightens (HikkaPoster), the caption stays calm
+        child: AppHover(
+          overlay: false,
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             HikkaPoster(
@@ -244,6 +248,7 @@ class HikkaAnimeCard extends StatelessWidget {
                 child: HikkaMetaLine(text: sub, scale: scale),
               ),
           ],
+        ),
         ),
       ),
     );
@@ -302,8 +307,8 @@ class HikkaCharacterCard extends StatelessWidget {
         borderRadius: r,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Column(
+        hoverColor: Colors.transparent,
+        child: AppHover(overlay: false, child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             HikkaPoster(url: character.image, scale: scale, icon: Symbols.person_rounded, radius: 12, aspect: plain ? 84 / 118 : 0.7),
@@ -323,7 +328,7 @@ class HikkaCharacterCard extends StatelessWidget {
                 child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: hikkaStyle(12 * scale, color: uiTheme.textMuted, height: 1.3)),
               ),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -350,8 +355,8 @@ class HikkaPersonCard extends StatelessWidget {
         borderRadius: r,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Column(
+        hoverColor: Colors.transparent,
+        child: AppHover(overlay: false, child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             HikkaPoster(url: person.image, scale: scale, icon: Symbols.person_rounded),
@@ -373,7 +378,7 @@ class HikkaPersonCard extends StatelessWidget {
                 ),
               ),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -427,9 +432,9 @@ class HikkaAnimeRow extends StatelessWidget {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap ?? () => HikkaNav.instance.openAnime(anime.slug, seed: anime),
-          child: Padding(
+          child: AppHover(shape: shape, child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 10 * scale, vertical: 10 * scale),
             child: Row(
               children: [
@@ -492,7 +497,7 @@ class HikkaAnimeRow extends StatelessWidget {
                 if (trailing != null) ...[SizedBox(width: 8 * scale), trailing!],
               ],
             ),
-          ),
+          )),
         ),
       ),
     );

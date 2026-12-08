@@ -25,9 +25,10 @@ import 'hikka_common.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_user_profile.dart';
 
-/// The "Профіль" tab with the gear in the header. After sign-in, the Hikka profile ([HikkaUserProfile]: the account
-/// block, "Список"), then "Застосунок" (settings, the local media library when enabled in "Розробник") and "Акаунт"
-/// (sync switches, signing out after a question), then "Активність", favorites, articles, collections and "Історія".
+/// The "Профіль" tab with "Завантаження" and the gear in the header. After sign-in, the Hikka profile as a showcase
+/// ([HikkaUserProfile]: the card, "Зараз дивлюсь", favorites, "Активність", articles, collections, "Історія"), and
+/// "Застосунок" (downloads, settings, the local media library when enabled in "Розробник") and "Акаунт" (sync
+/// switches, signing out after a question): on a phone at the very end, on a wide window under the card.
 /// A guest sees a sign-in block, "Застосунок" with "Про Miki Miki".
 class HikkaProfilePage extends StatefulWidget {
   final double scale;
@@ -250,6 +251,7 @@ class _HikkaProfilePageState extends State<HikkaProfilePage> {
     final inset = pad + 2 * scale;
     final auth = HikkaAuth.instance;
     return HikkaCollapsingHeader(
+      maxWidth: HikkaLayout.maxContent(scale),
       header: ValueListenableBuilder<UpdateState>(
         valueListenable: AppUpdater.instance.state,
         builder: (context, up, _) {
@@ -259,6 +261,13 @@ class _HikkaProfilePageState extends State<HikkaProfilePage> {
             scale: scale,
             title: 'Профіль',
             actions: [
+              HikkaLineButton(
+                key: const ValueKey('profile-downloads-button'),
+                scale: scale,
+                icon: LineIcon.download,
+                tooltip: 'Завантаження',
+                onTap: HikkaNav.instance.openDownloads,
+              ),
               HikkaLineButton(
                 scale: scale,
                 icon: LineIcon.gear,
@@ -293,7 +302,7 @@ class _HikkaProfilePageState extends State<HikkaProfilePage> {
                           scale: scale,
                           own: true,
                           reloadKey: widget.refreshToken,
-                          extra: [..._app(scale, inset, guest: false), ..._account(scale, inset)],
+                          extra: (rowInset) => [..._app(scale, rowInset, guest: false), ..._account(scale, rowInset)],
                         )
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,

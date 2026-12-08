@@ -154,6 +154,53 @@ class Anime4kService {
   /// "Режим A (Fast)"
   static String describe(Anime4kMode mode, Anime4kQuality quality) => '${mode.title} (${quality.label})';
 
+  /// The labels of the repeated-frames filters in mpv's `vf` list: the conversion and the filter itself
+  static const String dedupFormatLabel = '@a4kfmt';
+  static const String dedupLabel = '@a4kdedup';
+
+  /// Repeated frames are dropped before the shaders (FFmpeg's mpdecimate through mpv's lavfi), and the screen keeps the
+  /// previous frame, already upscaled. TV anime is drawn at 8–12 pictures a second but encoded at 24, and the encoder's
+  /// noise makes a repeat almost, not quite, the same: a frame is dropped when no 8×8 block of it differs from the last
+  /// frame kept by more than 4 levels on average (`hi=256`) and few blocks differ by more than 2 (`lo=128`; `frac=0.33`
+  /// counts against a 16×16 grid while the blocks step by 4 pixels, so ~2% of the frame). The filter needs FFmpeg built
+  /// with it (the app's own libmpv for Android; mpv's log says when it is missing).
+  ///
+  /// `hi` is set by the smallest change that must show, a lip flap. Measured on 1080p anime (UA MAX, «Іскри
+  /// майбутнього»): a mouth in a close-up changes its strongest block by 20–110 levels on average, and the subtle mouth
+  /// of a face looking down, drawn 3 times smaller (a wide shot), by 5–6. With `hi=384` (6 levels) such flaps were
+  /// dropped and the mouth stood still while the voice went on. The encoder's noise in a repeat also reaches 4–7 levels,
+  /// so a lower `hi` keeps more noise-only frames: 30% of that episode's frames are dropped (20% with the credits),
+  /// against 41% with `hi=384:max=6`.
+  ///
+  /// At most 2 frames in a row are dropped (`max=2`): a drawing held for 3 frames (anime on threes) is never skipped, and
+  /// a change the filter misses (the same mouth 4 times smaller, 2–4 levels) still shows within 2 frames (0.08 s). It
+  /// also keeps mpv's timing sane: mpv times a frame by the next one, so an unbounded run made it decode a whole still
+  /// shot at once (the picture ran late, mpv dropped frames, the sound got ahead), and a still longer than 5 s in an HLS
+  /// (MPEG-TS) stream looked to mpv like a timestamp reset: it showed the next frame at once and left the sound seconds
+  /// behind, catching up for ~15 s
+  static const String dedupFilter = 'lavfi=[mpdecimate=hi=256:lo=128:frac=0.33:max=2]';
+
+  /// mpdecimate takes planar frames, and MediaCodec gives nv12: mpv converts them with its own swscale first (the
+  /// FFmpeg inside mpv for Android has no `scale` filter, so lavfi could not convert them itself)
+  static const String dedupFormat = 'format=fmt=yuv420p';
+
+  /// One filter per command (mpv no longer wants a list in one `vf add`), appended in this order
+  static List<List<String>> get dedupAdd => const [
+        ['vf', 'add', '$dedupFormatLabel:$dedupFormat'],
+        ['vf', 'add', '$dedupLabel:$dedupFilter'],
+      ];
+  static List<List<String>> get dedupRemove => const [
+        ['vf', 'remove', dedupLabel],
+        ['vf', 'remove', dedupFormatLabel],
+      ];
+
+  /// An mpv log line saying the repeated-frames filter could not be made (an FFmpeg without mpdecimate)
+  static bool looksLikeDedupFailure(String level, String text) {
+    final t = text.toLowerCase();
+    if (t.contains('mpdecimate') && (t.contains('no such filter') || t.contains('not found') || t.contains('failed') || t.contains('error'))) return true;
+    return t.contains('a4kdedup') && (t.contains('disabling filter') || t.contains('failed') || t.contains('error'));
+  }
+
   static Directory get shaderDir => Directory('${StorageService.appBasePath}/shaders/anime4k');
 
   static final Set<String> _verified = {};

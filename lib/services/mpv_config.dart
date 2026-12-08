@@ -5,6 +5,7 @@ import '../constants/app_identity.dart';
 import '../models/media_models.dart';
 import '../utils/formatters.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'mpv_reader.dart';
 import 'storage_service.dart';
 import 'system_fonts.dart';
 
@@ -47,6 +48,26 @@ class MpvConfig {
         if (android) 'ao': 'audiotrack,opensles',
       };
 
+  /// The strengths of debanding, as the settings offer them
+  static const List<(String, String)> debandLevels = [('off', 'Вимкнено'), ('soft', 'М’який'), ('medium', 'Середній'), ('strong', 'Сильний')];
+
+  /// mpv's debanding (`deband`): a pass on the video's planes on the GPU, before scaling and Anime4K, that smooths the
+  /// steps of gradients and the low-contrast blocks a starved encode leaves in flat and dark areas. For anime: flat
+  /// colours and little grain to keep, so a few iterations and a light grain (mpv's own grain of 32 is film-like)
+  static Map<String, String> debandOptions(String level) => switch (level) {
+        'soft' => const {'deband': 'yes', 'deband-iterations': '2', 'deband-threshold': '32', 'deband-range': '16', 'deband-grain': '4'},
+        'medium' => const {'deband': 'yes', 'deband-iterations': '3', 'deband-threshold': '40', 'deband-range': '18', 'deband-grain': '5'},
+        'strong' => const {'deband': 'yes', 'deband-iterations': '4', 'deband-threshold': '64', 'deband-range': '24', 'deband-grain': '8'},
+        _ => const {'deband': 'no'},
+      };
+
+  /// While a video plays: asynchronous sets, a busy engine must not hold up the app ([MpvProps])
+  static Future<void> applyDeband(Player player, String level) async {
+    for (final e in debandOptions(level).entries) {
+      MpvProps.set(player, e.key, e.value);
+    }
+  }
+
   static Future<void> configureEngine(Player player, String hwdec) async {
     try {
       final dynamic platform = player.platform;
@@ -70,6 +91,9 @@ class MpvConfig {
         await platform.setProperty('blend-subtitles', 'yes');
         await platform.setProperty('sub-fix-timing', 'yes');
         for (final e in audioOptions(android: Platform.isAndroid).entries) {
+          await platform.setProperty(e.key, e.value);
+        }
+        for (final e in debandOptions(StorageService.getDeband()).entries) {
           await platform.setProperty(e.key, e.value);
         }
 
@@ -148,32 +172,32 @@ class MpvConfig {
           final own = await ensureEmbeddedFontsDir();
           if (own != null) dirs.add(own);
         }
-        if (dirs.isNotEmpty) await platform.setProperty('sub-fonts-dir', dirs.join(Platform.isWindows ? ';' : ':'));
+        if (dirs.isNotEmpty) MpvProps.set(player, 'sub-fonts-dir', dirs.join(Platform.isWindows ? ';' : ':'));
 
         // ASS rewrite modes
         if (assMode == 'force') {
-          await platform.setProperty('sub-ass-override', 'force');
+          MpvProps.set(player, 'sub-ass-override', 'force');
         } else if (assMode == 'yes') {
           // Rewrites only the plain dialogue text (keeps signs and songs)
-          await platform.setProperty('sub-ass-override', 'yes');
+          MpvProps.set(player, 'sub-ass-override', 'yes');
         } else {
-          await platform.setProperty('sub-ass-override', 'no');
+          MpvProps.set(player, 'sub-ass-override', 'no');
         }
 
-        if (!android || embedded) await platform.setProperty('sub-font', font);
-        await platform.setProperty('sub-font-size', fontSize.toInt().toString());
-        await platform.setProperty('sub-color', color);
-        await platform.setProperty('sub-border-size', border.toString());
-        await platform.setProperty('sub-border-color', '#000000');
-        await platform.setProperty('sub-shadow-offset', shadow.toString());
-        await platform.setProperty('sub-shadow-color', '#000000');
-        await platform.setProperty('sub-margin-y', marginY.toInt().toString());
+        if (!android || embedded) MpvProps.set(player, 'sub-font', font);
+        MpvProps.set(player, 'sub-font-size', fontSize.toInt().toString());
+        MpvProps.set(player, 'sub-color', color);
+        MpvProps.set(player, 'sub-border-size', border.toString());
+        MpvProps.set(player, 'sub-border-color', '#000000');
+        MpvProps.set(player, 'sub-shadow-offset', shadow.toString());
+        MpvProps.set(player, 'sub-shadow-color', '#000000');
+        MpvProps.set(player, 'sub-margin-y', marginY.toInt().toString());
 
         if (bgOpacity > 0) {
           final alphaHex = ((bgOpacity * 255).toInt()).toRadixString(16).padLeft(2, '0');
-          await platform.setProperty('sub-back-color', '#${alphaHex}000000');
+          MpvProps.set(player, 'sub-back-color', '#${alphaHex}000000');
         } else {
-          await platform.setProperty('sub-back-color', '#00000000');
+          MpvProps.set(player, 'sub-back-color', '#00000000');
         }
       }
     } catch (_) {}
@@ -187,38 +211,35 @@ class MpvConfig {
     try {
       final dynamic platform = player.platform;
       if (platform != null) {
-        Future<String?> getProp(String name) async {
-          try {
-            final res = await platform.getProperty(name);
-            return res?.toString();
-          } catch (_) {
-            return null;
-          }
-        }
-
-        final results = await Future.wait([
-          getProp('frame-drop-count'),
-          getProp('vo-drop-frame-count'),
-          getProp('decoder-frame-drop-count'),
-          getProp('container-fps'),
-          getProp('hwdec-current'),
-          getProp('avsync'),
-          getProp('current-ao'),
-          getProp('audio-params/hr-channels'),
-          getProp('audio-out-params/hr-channels'),
-          getProp('audio-out-params/samplerate'),
+        final results = await MpvProps.read(player, const [
+          'frame-drop-count',
+          'vo-drop-frame-count',
+          'decoder-frame-drop-count',
+          'container-fps',
+          'hwdec-current',
+          'avsync',
+          'current-ao',
+          'audio-params/hr-channels',
+          'audio-out-params/hr-channels',
+          'audio-out-params/samplerate',
+          'estimated-vf-fps',
+          'video-codec',
+          'video-params/w',
+          'video-params/h',
         ]);
 
         final totalDrops = int.tryParse(results[0] ?? '') ?? 0;
         final voDrops = int.tryParse(results[1] ?? '') ?? 0;
         final decDrops = int.tryParse(results[2] ?? '') ?? 0;
         double conFps = double.tryParse(results[3] ?? '') ?? 0.0;
-        if (conFps <= 0.0) conFps = player.state.tracks.video.firstOrNull?.fps ?? 23.976;
+        if (conFps <= 0.0) conFps = player.state.track.video.fps ?? 23.976;
 
         final hwdec = (results[4] != null && results[4]!.isNotEmpty) ? results[4]! : currentHwdec;
         final avSync = double.tryParse(results[5] ?? '') ?? 0.0;
-        final vTrack = player.state.tracks.video.firstOrNull;
+        // The playing track (the list starts with media_kit's own "auto" and "no", which know nothing)
+        final vTrack = player.state.track.video;
         final aTrack = player.state.track.audio;
+        final codec = results[11] ?? vTrack.codec;
 
         return PlaybackStats(
           totalDroppedFrames: totalDrops,
@@ -229,9 +250,12 @@ class MpvConfig {
           expectedFps: conFps * currentSpeed,
           hwdecActive: hwdec,
           avSyncDiff: avSync,
-          videoCodec: vTrack?.codec ?? "HEVC",
+          videoCodec: codec == null || codec.isEmpty ? '—' : codec,
+          videoWidth: int.tryParse(results[12] ?? '') ?? vTrack.w ?? 0,
+          videoHeight: int.tryParse(results[13] ?? '') ?? vTrack.h ?? 0,
           audioCodec: aTrack.title ?? aTrack.language ?? "Аудіо",
           audioOutput: describeAudioOutput(ao: results[6], source: results[7], output: results[8], rate: results[9]),
+          filteredFps: double.tryParse(results[10] ?? '') ?? 0.0,
         );
       }
     } catch (_) {}
@@ -262,9 +286,9 @@ class MpvConfig {
     try {
       final dynamic platform = player.platform;
       if (platform != null) {
-        final raw = await platform.getProperty('chapter-list');
-        if (raw != null && raw.toString().isNotEmpty) {
-          dynamic data = raw is String ? jsonDecode(raw) : raw;
+        final raw = await MpvProps.get(player, 'chapter-list');
+        if (raw != null) {
+          final dynamic data = jsonDecode(raw);
           if (data is List && data.isNotEmpty) {
             final List<VideoChapter> parsed = [];
             for (var item in data) {

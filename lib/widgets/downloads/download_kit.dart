@@ -12,6 +12,7 @@ import '../../services/downloads/download_models.dart';
 import '../../services/ui_theme_service.dart';
 import '../app_tones.dart';
 import '../line_icons.dart';
+import '../app_hover.dart';
 
 class DownloadText {
   DownloadText._();
@@ -159,7 +160,8 @@ class DownloadRing extends StatelessWidget {
         child: InkResponse(
           onTap: onTap,
           radius: size * 0.6,
-          child: SizedBox.square(
+          hoverColor: Colors.transparent,
+          child: AppHover(circle: true, child: SizedBox.square(
             dimension: size,
             child: CustomPaint(
               painter: _RingPainter(
@@ -176,7 +178,7 @@ class DownloadRing extends StatelessWidget {
                         : LineIconView(LineIcon.download, size: 17 * scale, color: uiTheme.textPrimary),
               ),
             ),
-          ),
+          )),
         ),
       ),
     );

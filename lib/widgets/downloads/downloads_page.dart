@@ -35,6 +35,7 @@ import '../line_icons.dart';
 import '../settings_kit.dart';
 import 'download_kit.dart';
 import 'download_picker.dart';
+import '../app_hover.dart';
 
 /// Where to start a downloaded dub: the continue point when it is on the device, else the nearest downloaded episode
 /// after it (the person is in the downloads, so the downloaded ones come first). (key, index, "Продовжити" or not)
@@ -507,8 +508,8 @@ class _ContinueChip extends StatelessWidget {
           onTap: onTap,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
-          child: ConstrainedBox(
+          hoverColor: Colors.transparent,
+          child: AppHover(shape: shape, child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: AppPlatform.isMobile ? 36 : 32 * scale),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 12 * scale, vertical: 6 * scale),
@@ -521,7 +522,7 @@ class _ContinueChip extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -845,8 +846,8 @@ class DownloadContinueCard extends StatelessWidget {
           onSecondaryTap: open,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
-          child: Padding(
+          hoverColor: Colors.transparent,
+          child: AppHover(child: Padding(
             padding: EdgeInsets.all(8 * scale),
             child: Row(
               children: [
@@ -891,7 +892,7 @@ class DownloadContinueCard extends StatelessWidget {
                 SizedBox(width: 4 * scale),
               ],
             ),
-          ),
+          )),
         ),
       ),
     );

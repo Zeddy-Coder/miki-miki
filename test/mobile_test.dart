@@ -1232,6 +1232,13 @@ void main() {
         pad,
         Scaffold(backgroundColor: Colors.black, body: AppSettingsDialog(scale: AppPlatform.mobileScale, controller: FakeController())),
       ));
+      // The pictures come from files (the logo, the mascot, the landscape under the subtitle sample): decoded up front,
+      // so a shot never depends on whether an earlier test's file reads let them arrive
+      final context = tester.element(find.byType(AppSettingsDialog));
+      await tester.runAsync(() => Future.wait([
+            for (final image in [const AssetImage('assets/images/app_logo.png'), const AssetImage('assets/images/app_mascot.png'), kSubtitleSampleBackdrop.image])
+              precacheImage(image, context),
+          ]));
       await tick(tester, 600);
     }
 

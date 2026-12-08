@@ -10,6 +10,7 @@ import '../../services/ui_theme_service.dart';
 import '../app_animation_kit.dart';
 import '../app_tones.dart';
 import '../line_icons.dart';
+import '../app_hover.dart';
 
 /// A Markdown description: paragraphs, links (to anime and characters inside the app, the rest in a browser),
 /// bold and italic, quotes and hidden spoilers.
@@ -283,7 +284,13 @@ class _HikkaSynopsisState extends State<HikkaSynopsis> {
     widget.onOpen?.call(open);
   }
 
-  Widget _toggle(String label, LineIcon icon, Color color, {bool bold = false}) {
+  /// "Читати далі" / "Згорнути": takes the accent while the description is hovered (a stylus, a mouse)
+  Widget _toggle(String label, LineIcon icon, Color color, {bool bold = false}) => Builder(builder: (context) {
+        final c = AppHover.of(context) ? uiTheme.accentColor : color;
+        return _toggleRow(label, icon, c, bold: bold);
+      });
+
+  Widget _toggleRow(String label, LineIcon icon, Color color, {bool bold = false}) {
     final scale = widget.scale;
     return SizedBox(
       height: 34 * scale,
@@ -339,7 +346,7 @@ class _HikkaSynopsisState extends State<HikkaSynopsis> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _set(false),
-                  child: _toggle('Згорнути', LineIcon.chevronUp, AppTones.caption),
+                  child: AppHover(overlay: false, cursor: SystemMouseCursors.click, child: _toggle('Згорнути', LineIcon.chevronUp, AppTones.caption)),
                 ),
               ),
             ],
@@ -352,7 +359,10 @@ class _HikkaSynopsisState extends State<HikkaSynopsis> {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _set(true),
-              child: Column(
+              child: AppHover(
+                overlay: false,
+                cursor: SystemMouseCursors.click,
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -369,6 +379,7 @@ class _HikkaSynopsisState extends State<HikkaSynopsis> {
                   SizedBox(height: 2 * scale),
                   ExcludeSemantics(child: _toggle('Читати далі', LineIcon.chevronDown, uiTheme.textPrimary.withValues(alpha: 0.86), bold: true)),
                 ],
+              ),
               ),
             ),
           );
@@ -413,9 +424,9 @@ class _HikkaSpoilerBoxState extends State<HikkaSpoilerBox> {
               borderRadius: r,
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
+              hoverColor: Colors.transparent,
               onTap: () => setState(() => _open = !_open),
-              child: ConstrainedBox(
+              child: AppHover(radius: r, child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 12 * scale, vertical: 8 * scale),
@@ -434,7 +445,7 @@ class _HikkaSpoilerBoxState extends State<HikkaSpoilerBox> {
                     ],
                   ),
                 ),
-              ),
+              )),
             ),
           ),
           AppAnimatedSize(

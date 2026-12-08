@@ -16,6 +16,7 @@ import 'hikka_common.dart';
 import 'hikka_community_cards.dart';
 import 'hikka_markdown_view.dart';
 import 'hikka_page_kit.dart';
+import '../app_hover.dart';
 
 /// Collection page: title, author, description and all entries; the author's sections as separate blocks. If the author left
 /// comments on the entries, entries go as rows with a comment, otherwise as a poster grid.
@@ -157,12 +158,13 @@ class _HikkaCollectionPageState extends State<HikkaCollectionPage> {
               radius: 20 * scale,
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              child: SizedBox.square(
+              hoverColor: Colors.transparent,
+              child: AppHover(circle: true, child: SizedBox.square(
                 dimension: AppPlatform.isMobile ? 40.0 : 34 * scale,
                 child: Center(
                   child: LineIconView(icon, size: 19 * scale, color: rows == value ? (uiTheme.isLight ? uiTheme.textPrimary : const Color(0xFFEEEEEE)) : uiTheme.textDarkMuted),
                 ),
-              ),
+              )),
             ),
           ),
         );
@@ -301,19 +303,27 @@ class _HikkaCollectionPageState extends State<HikkaCollectionPage> {
       body = SliverMainAxisGroup(slivers: _entries(full, pad, showAdult: adult || _revealed));
     }
 
-    return AppScrollbar(
-      scale: scale,
-      controller: _scroll,
-      child: CustomScrollView(
-        controller: _scroll,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: AppHeaderInset.of(context))), // room under the overlay header
-          SliverToBoxAdapter(child: _header(c, pad)),
-          body,
-          SliverToBoxAdapter(child: SizedBox(height: 28 * scale + widget.bottomInset)),
-        ],
-      ),
+    // The page stands in the page's column, as the pages in `HikkaPageFrame` do: on a window wider than the column the
+    // title and the grid start under the "Back" bar, not at the window's edge. The scroll view stays as wide as the
+    // window (the wheel and the scrollbar work at its edges); the margin comes from the width alone, outside it
+    return LayoutBuilder(
+      builder: (context, box) {
+        final side = EdgeInsets.symmetric(horizontal: HikkaLayout.columnSide(box.maxWidth, scale, pad) - pad);
+        return AppScrollbar(
+          scale: scale,
+          controller: _scroll,
+          child: CustomScrollView(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: AppHeaderInset.of(context))), // room under the overlay header
+              SliverPadding(padding: side, sliver: SliverToBoxAdapter(child: _header(c, pad))),
+              SliverPadding(padding: side, sliver: body),
+              SliverToBoxAdapter(child: SizedBox(height: 28 * scale + widget.bottomInset)),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -343,8 +353,8 @@ class _EntryRow extends StatelessWidget {
       onTap: () => HikkaNav.instance.openAnime(a.slug, seed: a),
       splashColor: Colors.transparent,
       highlightColor: uiTheme.touchHighlight,
-      hoverColor: uiTheme.hoverOverlay,
-      child: Padding(
+      hoverColor: Colors.transparent,
+      child: AppHover(child: Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: 9 * scale),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,7 +404,7 @@ class _EntryRow extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }

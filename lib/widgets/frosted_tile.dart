@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/ui_theme_service.dart';
+import 'app_hover.dart';
 
 class FrostedTile extends StatelessWidget {
   final Widget child;
@@ -68,12 +69,10 @@ class FrostedTile extends StatelessWidget {
             borderRadius: radiusObj,
             splashColor: Colors.transparent,
             highlightColor: uiTheme.touchHighlight,
-            hoverColor: uiTheme.isLight
-                ? Colors.black.withValues(alpha: 0.05)
-                : Colors.white.withValues(alpha: 0.08),
+            hoverColor: Colors.transparent,
             onTap: onTap,
             onSecondaryTap: onSecondaryTap,
-            child: content,
+            child: AppHover(radius: radiusObj, child: content),
           ),
         ),
       );
@@ -81,4 +80,4 @@ class FrostedTile extends StatelessWidget {
 
     return RepaintBoundary(child: content);
   }
-}
+}

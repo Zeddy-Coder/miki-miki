@@ -12,6 +12,7 @@ import 'package:media_kit/media_kit.dart';
 import '../utils/formatters.dart';
 import 'app_diagnostics.dart';
 import 'app_log.dart';
+import 'mpv_reader.dart';
 
 /// Snapshot of engine metrics (for comparison with the previous one and for tests)
 class SyncSnapshot {
@@ -69,12 +70,18 @@ List<String> analyzeSync(SyncSnapshot? prev, SyncSnapshot cur) {
 }
 
 class PlayerDiagnostics {
-  PlayerDiagnostics(this.player, {this.context});
+  PlayerDiagnostics(this.player, {this.context, this.onStall, this.stallAfter = const Duration(seconds: 4)});
 
   final Player player;
 
   /// Extra text in the snapshot (shaders, source…)
   final String Function()? context;
+
+  /// The engine stopped answering for [stallAfter] (true) / answers again (false) — see [MpvReader]
+  final void Function(bool stuck)? onStall;
+
+  /// How long the engine may stay silent before it counts as stuck
+  final Duration stallAfter;
 
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _timer;
@@ -142,15 +149,21 @@ class PlayerDiagnostics {
     }
   }
 
-  Future<String?> _prop(String name) async {
-    try {
-      final dynamic platform = player.platform;
-      if (platform == null) return null;
-      final res = await platform.getProperty(name);
-      final text = res?.toString();
-      return (text == null || text.isEmpty) ? null : text;
-    } catch (_) {
-      return null;
+  /// When the engine went silent (reported once), null — it answers
+  Duration? _stall;
+
+  /// A stuck engine (a hardware decoder that stopped answering) is written once, and so is its recovery
+  void _watchStall() {
+    final silent = MpvProps.reader.stalledFor;
+    if (silent >= stallAfter) {
+      if (_stall != null) return;
+      _stall = silent;
+      AppLog.w('плеєр', 'рушій mpv не відповідає ${silent.inSeconds} с (поз ${_pos()}) — схоже, завис апаратний декодер');
+      onStall?.call(true);
+    } else if (_stall != null && silent == Duration.zero) {
+      _stall = null;
+      AppLog.i('плеєр', 'рушій mpv знову відповідає');
+      onStall?.call(false);
     }
   }
 
@@ -174,7 +187,7 @@ class PlayerDiagnostics {
         'video-sync',
         'audio-buffer',
       ];
-      final vals = await Future.wait(names.map(_prop));
+      final vals = await MpvProps.read(player, names);
       final w = player.state.width, h = player.state.height;
       AppLog.i(
         'плеєр',
@@ -186,9 +199,16 @@ class PlayerDiagnostics {
 
   /// One snapshot of engine metrics (called by a timer; public for testing)
   Future<void> sample() async {
-    if (_disposed || _sampling || !AppLog.on) return;
+    if (_disposed) return;
+    _watchStall();
+    if (_sampling) return;
     final st = player.state;
     if (st.playlist.medias.isEmpty || st.duration <= Duration.zero) return;
+    if (!AppLog.on) {
+      // No snapshot without the detailed log, but one cheap read keeps the stall watch going
+      if (st.playing && MpvProps.reader.enabled) unawaited(MpvProps.read(player, const ['time-pos']));
+      return;
+    }
     _sampling = true;
     try {
       const names = [
@@ -205,8 +225,10 @@ class PlayerDiagnostics {
         'audio-delay',
         'hwdec-current',
       ];
-      final v = await Future.wait(names.map(_prop));
+      final v = await MpvProps.read(player, names);
       if (_disposed) return;
+      // The engine did not answer (it is busy or stuck: [_watchStall] tells): an empty snapshot would only mislead
+      if (v.every((x) => x == null) && MpvProps.reader.stalledFor > Duration.zero) return;
       final cur = SyncSnapshot(
         at: DateTime.now(),
         position: st.position,

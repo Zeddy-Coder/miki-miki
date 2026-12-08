@@ -179,6 +179,43 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('розтягування на краю не обрізає ряд, що навмисно виходить за свої межі (жанри тайтлу); звичайний ряд обрізає', (t) async {
+    Widget row(String key, {Clip clip = Clip.hardEdge}) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SizedBox(
+            height: 40,
+            child: ListView(
+              key: ValueKey(key),
+              scrollDirection: Axis.horizontal,
+              clipBehavior: clip,
+              children: [for (var i = 0; i < 12; i++) SizedBox(width: 90, child: Text('$key$i'))],
+            ),
+          ),
+        );
+    await t.pumpWidget(MaterialApp(
+      scrollBehavior: const AppScrollBehavior(),
+      home: Scaffold(body: Column(children: [row('bleed', clip: Clip.none), row('plain')])),
+    ));
+    StretchingOverscrollIndicator stretchOf(String key) =>
+        t.widget(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(StretchingOverscrollIndicator)));
+    expect(stretchOf('bleed').clipBehavior, Clip.none);
+    expect(stretchOf('plain').clipBehavior, Clip.hardEdge);
+
+    // Pulled past its start: the row stretches, and the plates beyond its edges (up to the screen's) stay drawn
+    final g = await t.startGesture(t.getCenter(find.byKey(const ValueKey('bleed'))));
+    await g.moveBy(const Offset(40, 0));
+    await t.pump();
+    await g.moveBy(const Offset(60, 0));
+    await t.pump(const Duration(milliseconds: 16));
+    final clips = find.descendant(of: find.byKey(const ValueKey('bleed')), matching: find.byType(ClipRect));
+    expect(clips, findsWidgets);
+    for (final c in t.widgetList<ClipRect>(clips)) {
+      expect(c.clipBehavior, Clip.none, reason: 'плашки за краєм ряду не зникають на мить розтягування');
+    }
+    await g.up();
+    await t.pumpAndSettle();
+  });
+
   testWidgets('область оновлення: верх — лише індикатор оновлення (без розтягування), низ — розтягування', (t) async {
     var refreshed = 0;
     await t.pumpWidget(MaterialApp(

@@ -16,6 +16,7 @@ import '../widgets/side_panel.dart';
 import 'anime4k_controller.dart';
 import 'app_log.dart';
 import 'audio_route_guard.dart';
+import 'av_lag_guard.dart';
 import 'downloads/download_manager.dart';
 import 'downloads/download_resolver.dart';
 import 'orientation_policy.dart';
@@ -27,10 +28,13 @@ import 'shortcut_catalog.dart';
 import 'storage_service.dart';
 import 'thumbnail_service.dart';
 import 'seek_preview_service.dart';
+import 'hikka_nav.dart';
 import 'media_controls.dart';
 import 'system_controls.dart';
 import 'touch_hide_timer.dart';
 import 'mpv_config.dart';
+import 'mpv_engines.dart';
+import 'mpv_reader.dart';
 import 'playlist_service.dart';
 import 'remote_driver.dart';
 import 'skips/skip_service.dart';
@@ -204,10 +208,7 @@ class PlayerStateController extends ChangeNotifier {
   Future<void> _applyAudioDelay() async {
     final key = audioDelayKey;
     if (key.isEmpty) return;
-    try {
-      final dynamic platform = player.platform;
-      await platform?.setProperty('audio-delay', (StorageService.getAudioDelay(key) / 1000).toStringAsFixed(3));
-    } catch (_) {}
+    MpvProps.set(player, 'audio-delay', (StorageService.getAudioDelay(key) / 1000).toStringAsFixed(3));
   }
 
   bool get isHome => currentFilePath.isEmpty && playlistItems.isEmpty;
@@ -252,6 +253,7 @@ class PlayerStateController extends ChangeNotifier {
         logLevel: AppLog.on ? MPVLogLevel.v : MPVLogLevel.info,
       ),
     );
+    MpvEngines.track(player);
 
     videoController = VideoController(
       player,
@@ -271,7 +273,8 @@ class PlayerStateController extends ChangeNotifier {
     _bindRemote();
     if (MediaControls.active) MediaControls.onButton = _onMediaButton;
     _startHideTimer();
-    _diag = PlayerDiagnostics(player, context: _diagContext)..start();
+    _diag = PlayerDiagnostics(player, context: _diagContext, onStall: _onEngineStall)..start();
+    _lagTimer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_watchLag()));
 
     if (AppPlatform.isMobile) {
       _ready = true;
@@ -333,6 +336,7 @@ class PlayerStateController extends ChangeNotifier {
     player.stream.duration.listen((dur) async {
       if (dur > Duration.zero && _delayAppliedFor != currentFilePath) {
         _delayAppliedFor = currentFilePath;
+        _decoderFellBack = false; // a new file starts on the hardware decoder again
         unawaited(_applyAudioDelay());
       }
       if (remote.active) {
@@ -385,6 +389,7 @@ class PlayerStateController extends ChangeNotifier {
         mpvLogs.add('[${log.prefix}] ${log.text}');
       }
       anime4k.onEngineLog(log.level, log.text);
+      _watchDecoder(log);
     });
 
     player.stream.completed.listen((done) {
@@ -446,6 +451,21 @@ class PlayerStateController extends ChangeNotifier {
     }
   }
 
+  /// The cursor rests on something over the video outside the zones (the song card): the panels wait for it to leave,
+  /// otherwise the card slipped away from under the cursor before it could be clicked
+  final Set<String> _hoverHolds = {};
+
+  bool get hoverHeld => _hoverHolds.isNotEmpty;
+
+  void hoverHold(String id, bool on) {
+    if (!(on ? _hoverHolds.add(id) : _hoverHolds.remove(id))) return;
+    if (on) {
+      _hideTimer?.cancel();
+    } else if (!_pointerInZone) {
+      _startHideTimer();
+    }
+  }
+
   /// A user action without the cursor (keyboard, opening a file): the UI is not shown,
   /// we only check whether it is time to hide it.
   void refreshSettings() => notifyListeners();
@@ -483,7 +503,8 @@ class PlayerStateController extends ChangeNotifier {
   /// Screen orientation: the "Орієнтація плеєра" setting applies while the video is on screen, and on exit or collapse
   /// into the mini player the previous one is restored
   late final OrientationPolicy _orientation = OrientationPolicy(
-    apply: SystemChrome.setPreferredOrientations,
+    // Landscape follows the sensor both ways even with the system's auto-rotate off (see SystemControls.setOrientations)
+    apply: SystemControls.setOrientations,
     preference: () => PlayerOrientation.parse(StorageService.getPlayerOrientation()),
     log: (m) => AppLog.i('орієнтація', m),
   );
@@ -497,6 +518,103 @@ class PlayerStateController extends ChangeNotifier {
   }
 
   PlayerDiagnostics? _diag;
+
+  // ───────── The picture falling behind the sound ─────────
+  final AvLagGuard _lagGuard = AvLagGuard();
+  final Stopwatch _lagClock = Stopwatch()..start();
+  Timer? _lagTimer;
+  bool _lagSampling = false;
+  String? _lagUri;
+
+  /// Once a second while Anime4K works: whether the picture falls behind the sound ([AvLagGuard]). Without Anime4K
+  /// mpv keeps up by itself, so nothing is read from it then
+  Future<void> _watchLag() async {
+    if (_disposed || _lagSampling) return;
+    final now = _lagClock.elapsed;
+    final st = player.state;
+    final pl = st.playlist;
+    final uri = pl.index >= 0 && pl.index < pl.medias.length ? pl.medias[pl.index].uri : null;
+    if (uri != _lagUri) {
+      _lagUri = uri;
+      _lagGuard.reset(now);
+    }
+    final shown = WidgetsBinding.instance.lifecycleState == null || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    if (uri == null || st.duration <= Duration.zero || !anime4k.active || !shown) {
+      _lagGuard.hold(now);
+      return;
+    }
+    if (!st.playing || st.buffering) {
+      _lagGuard.feed(AvSample(at: now, position: st.position.inMilliseconds / 1000, playing: st.playing, buffering: st.buffering, rate: st.rate));
+      return;
+    }
+    _lagSampling = true;
+    try {
+      final v = await MpvProps.read(player, const ['avsync', 'estimated-vf-fps', 'frame-drop-count']);
+      if (_disposed || !anime4k.active) return;
+      final s = player.state;
+      final sample = AvSample(
+        at: _lagClock.elapsed,
+        position: s.position.inMilliseconds / 1000,
+        avsync: double.tryParse(v[0] ?? ''),
+        vfFps: double.tryParse(v[1] ?? ''),
+        drops: int.tryParse(v[2] ?? '') ?? 0,
+        playing: s.playing,
+        buffering: s.buffering,
+        rate: s.rate,
+        dedupOn: anime4k.dedupOn,
+      );
+      final decision = _lagGuard.feed(sample);
+      if (decision != null) await _onLag(decision, sample.at);
+    } catch (_) {
+      // the watch must not interfere with playback
+    } finally {
+      _lagSampling = false;
+    }
+  }
+
+  /// Carries out [d] (decided on the look at [sampled]): the step for the rest of the episode, then the picture goes to
+  /// where the sound is
+  Future<void> _onLag(AvLagDecision d, Duration sampled) async {
+    final behind = d.lag.toStringAsFixed(1).replaceAll('.', ',');
+    AppLog.w(
+      'синхронізація',
+      'відео відстає від звуку на ${d.lag.toStringAsFixed(2)} с (fps після фільтрів ${d.vfFps?.toStringAsFixed(1) ?? '—'}, '
+          'mpv відкидає ${d.dropRate.toStringAsFixed(1)} кадр./с; ${_diagContext()}) → ${switch (d.step) {
+        AvLagStep.resync => 'вирівнюю',
+        AvLagStep.dropDedup => 'повтори кадрів не відкидаються до наступної серії',
+        AvLagStep.restShaders => 'Anime4K призупинено до наступної серії',
+      }}, перехід на ${d.target.toStringAsFixed(1)} с',
+    );
+    switch (d.step) {
+      case AvLagStep.dropDedup:
+        await anime4k.holdDedup();
+      case AvLagStep.restShaders:
+        await anime4k.rest();
+      case AvLagStep.resync:
+        break;
+    }
+    if (_disposed) return;
+    // The sound went on while mpv took the filter or the shaders out
+    final since = (_lagClock.elapsed - sampled).inMilliseconds / 1000 * player.state.rate;
+    await player.seek(Duration(milliseconds: ((d.target + since) * 1000).round()));
+    _lagGuard.hold(_lagClock.elapsed);
+    _pushOsd(
+      switch (d.step) {
+        AvLagStep.resync => OsdMessage(icon: Symbols.sync_rounded, title: 'Синхронізацію відновлено', detail: 'Відео відставало від звуку на $behind с'),
+        AvLagStep.dropDedup => OsdMessage(
+            icon: Symbols.sync_rounded,
+            title: 'Синхронізацію відновлено',
+            detail: 'Відео не встигало за звуком, тож до наступної серії повтори кадрів не відкидаються',
+          ),
+        AvLagStep.restShaders => OsdMessage(
+            icon: Symbols.auto_awesome_rounded,
+            title: 'Anime4K призупинено',
+            detail: 'Пристрій не встигав, і відео відставало від звуку. До наступної серії без апскейлу',
+          ),
+      },
+      duration: Duration(seconds: d.step == AvLagStep.resync ? 4 : 7),
+    );
+  }
 
   /// Extra data for sync snapshots in the log
   String _diagContext() {
@@ -764,6 +882,58 @@ class PlayerStateController extends ChangeNotifier {
       StorageService.flush();
     }
     if (player.state.playing) player.pause();
+    _parkDecoder();
+  }
+
+  /// The hardware decoder the app gave up for its time in the background (null — it was not given up)
+  String? _parkedHwdec;
+
+  /// Android freezes a backgrounded app; a MediaCodec decoder kept through that may come back unable to decode
+  /// (seen on a Pixel 8 Pro: FFmpeg then waits for it forever and the player hangs). So the hardware decoder is let go
+  /// with the app going away and taken anew on return: mpv decodes the paused frame again, from its cache.
+  void _parkDecoder() {
+    if (!Platform.isAndroid || _parkedHwdec != null || currentHwdec == 'no' || currentFilePath.isEmpty) return;
+    _parkedHwdec = currentHwdec;
+    MpvProps.set(player, 'hwdec', 'no');
+    AppLog.i('плеєр', 'апаратний декодер відпущено на час фону');
+  }
+
+  /// The app is back on screen: the hardware decoder it let go of comes back
+  void onAppForegrounded() {
+    final hwdec = _parkedHwdec;
+    if (_disposed || hwdec == null) return;
+    _parkedHwdec = null;
+    MpvProps.set(player, 'hwdec', hwdec);
+    AppLog.i('плеєр', 'апаратний декодер повернуто ($hwdec)');
+  }
+
+  /// mpv stopped answering (a stuck hardware decoder): the person sees why the picture stands still
+  void _onEngineStall(bool stuck) {
+    if (!stuck || _disposed) return;
+    showOsd(
+      'Відео зависло',
+      icon: Symbols.error_rounded,
+      detail: 'Декодер не відповідає. Якщо за кілька секунд не відійде — перезапустіть застосунок',
+      isError: true,
+      duration: const Duration(seconds: 8),
+    );
+  }
+
+  /// The current file already showed that the hardware decoder gave up (shown once per file)
+  bool _decoderFellBack = false;
+
+  /// The hardware decoder failed while playing: FFmpeg gave up on a MediaCodec that stopped answering (our libmpv's
+  /// patch, see .github/libmpv), or mpv dropped the decoder after its errors — mpv goes on with software decoding.
+  /// A decoder that cannot even start falls back quietly (that is mpv's verbose line, not a warning)
+  void _watchDecoder(PlayerLog log) {
+    if (_decoderFellBack) return;
+    final text = log.text;
+    final stalled = text.contains('MediaCodec stalled');
+    final dropped = log.level == 'warn' && text.startsWith('Attempting next decoding method after failure of');
+    if (!stalled && !dropped) return;
+    _decoderFellBack = true;
+    AppLog.w('плеєр', 'апаратний декодер ${stalled ? 'завис' : 'відмовив'} — далі програмне декодування цього файлу');
+    showOsd('Апаратний декодер відмовив', icon: Symbols.memory_rounded, detail: 'Серія далі декодується програмно', duration: const Duration(seconds: 4));
   }
 
   void _startHideTimer() {
@@ -777,7 +947,7 @@ class PlayerStateController extends ChangeNotifier {
       return;
     }
     _hideTimer = Timer(const Duration(milliseconds: 450), () {
-      if (!_pointerInZone && !isSpeeding && activeDrawer == null && activeSidePanel == null && !showStatsOverlay) {
+      if (!_pointerInZone && _hoverHolds.isEmpty && !isSpeeding && activeDrawer == null && activeSidePanel == null && !showStatsOverlay) {
         showControls = false;
         notifyListeners();
       }
@@ -847,6 +1017,7 @@ class PlayerStateController extends ChangeNotifier {
 
   Future<void> openFileOrPlaylist(String path) async {
     AppLog.i('дія', 'відкриваю: $path');
+    HikkaNav.releaseTyping(); // the keyboard of a search left open under the player goes
     remote.stop();
     StorageService.flush();
     isCollapsed = false;
@@ -1010,6 +1181,7 @@ class PlayerStateController extends ChangeNotifier {
   /// Starts watching from the anime page: [launch] carries the dub, the starting episode and all variants for switching
   Future<void> openRemote(RemoteLaunch launch) async {
     AppLog.i('дія', 'відкриваю серії із джерела');
+    HikkaNav.releaseTyping(); // the keyboard of a search left open under the player goes
     StorageService.flush();
     isCollapsed = false;
     _hasResumedPlayback = true; // the position is restored by the driver (Media.start), not by the duration listener
@@ -1232,13 +1404,11 @@ class PlayerStateController extends ChangeNotifier {
 
   Future<void> changeHwdec(String newHwdec) async {
     AppLog.i('дія', 'декодер → $newHwdec');
-    final dynamic platform = player.platform;
-    if (platform != null) {
-      await platform.setProperty('hwdec', newHwdec);
-      currentHwdec = newHwdec;
-      StorageService.saveHwdec(newHwdec);
-      closeDrawers();
-    }
+    if (player.platform == null) return;
+    MpvProps.set(player, 'hwdec', newHwdec);
+    currentHwdec = newHwdec;
+    StorageService.saveHwdec(newHwdec);
+    closeDrawers();
   }
 
   bool _wasMaximized = false;
@@ -1433,16 +1603,8 @@ class PlayerStateController extends ChangeNotifier {
     }
   }
 
-  /// The value of an mpv property as a string (an empty string if unavailable)
-  Future<String> mpvGet(String property) async {
-    try {
-      final dynamic platform = player.platform;
-      if (platform == null) return '';
-      return (await platform.getProperty(property)) as String;
-    } catch (_) {
-      return '';
-    }
-  }
+  /// The value of an mpv property as a string (an empty string if unavailable or the engine is busy)
+  Future<String> mpvGet(String property) async => await MpvProps.get(player, property) ?? '';
 
   // ───────── On-screen notifications ─────────
 
@@ -1549,6 +1711,7 @@ class PlayerStateController extends ChangeNotifier {
     _positionSaveTimer?.cancel();
     _liveStatsTimer?.cancel();
     _osdTimer?.cancel();
+    _lagTimer?.cancel();
     _diag?.dispose();
     anime4k.removeListener(notifyListeners);
     anime4k.dispose();
@@ -1560,6 +1723,7 @@ class PlayerStateController extends ChangeNotifier {
     SeekPreviewService.dispose();
     StorageService.flush();
     PlaybackClock.release(player);
+    unawaited(MpvEngines.release(player));
     player.dispose();
     super.dispose();
   }

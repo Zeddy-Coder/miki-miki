@@ -81,6 +81,51 @@ class SystemControls {
     }
   }
 
+  /// Allowed screen orientations, as `SystemChrome.setPreferredOrientations` takes them. On Android both landscapes
+  /// become the sensor's landscape: the picture turns over with the phone even when the system's auto-rotate is off,
+  /// as in YouTube. Flutter asks Android for the user's landscape there, which keeps to that lock, so the screen stayed
+  /// upside down and Android only offered its rotate button in the corner. The rest goes to Flutter as it is
+  static Future<void> setOrientations(List<DeviceOrientation> orientations) async {
+    final bothLandscapes = orientations.length == 2 &&
+        orientations.contains(DeviceOrientation.landscapeLeft) &&
+        orientations.contains(DeviceOrientation.landscapeRight);
+    if (bothLandscapes && _active) {
+      try {
+        await _channel.invokeMethod<void>('sensorLandscape');
+        return;
+      } catch (e) {
+        debugPrint('[SystemControls] sensorLandscape: $e');
+      }
+    }
+    await SystemChrome.setPreferredOrientations(orientations);
+  }
+
+  /// Leaves the app as Home does: the task goes to the background (Android 12+ does the same by itself for a root
+  /// screen). Finishing the activity took the Flutter engine along while the process stayed, and the mpv engines,
+  /// which live outside Dart, were left calling into the dead isolate. Off Android, or if Android refuses, the app
+  /// closes as before
+  static Future<void> leaveApp() async {
+    if ((await _call<bool>('moveToBack')) == true) return;
+    await SystemNavigator.pop();
+  }
+
+  /// An mpv engine (its `mpv_handle` address) this Flutter engine opened / closed. Android keeps them per process
+  /// (`MpvEngines.kt`), so that a next Flutter engine of the same process can close what this one leaves behind
+  static Future<void> mpvOpened(int handle) => _call<void>('mpvOpened', {'handle': handle});
+
+  static Future<void> mpvClosed(int handle) => _call<void>('mpvClosed', {'handle': handle});
+
+  /// At start: this Flutter engine's number in the process (1 — the first; more — earlier ones went while the process
+  /// stayed) and the mpv engines those left open, given once. Off Android, null
+  static Future<({int engine, List<int> orphans})?> mpvOrphans() async {
+    final raw = await _call<Map<Object?, Object?>>('mpvOrphans');
+    if (raw == null) return null;
+    return (
+      engine: (raw['engine'] as num?)?.toInt() ?? 0,
+      orphans: [for (final h in (raw['orphans'] as List?) ?? const []) if (h is num) h.toInt()],
+    );
+  }
+
   /// Whether the device supports PiP
   static Future<bool> pipSupported() async => (await _call<bool>('pipSupported')) ?? false;
 

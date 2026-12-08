@@ -4,6 +4,7 @@ import '../services/video_zoom.dart';
 import 'app_animation_kit.dart';
 import 'line_icons.dart';
 import 'player_kit.dart';
+import '../services/ui_theme_service.dart';
 
 class VideoViewport extends StatefulWidget {
   final double scale;
@@ -144,7 +145,7 @@ class _VideoViewportState extends State<VideoViewport> {
       padding: EdgeInsets.symmetric(horizontal: 14 * scale),
       decoration: BoxDecoration(
         color: const Color(0xDB18181C),
-        borderRadius: BorderRadius.circular(20 * scale),
+        borderRadius: BorderRadius.circular(uiTheme.roundRadius(20 * scale)),
         border: Border.all(color: PlayerTones.pillLine),
       ),
       child: Row(

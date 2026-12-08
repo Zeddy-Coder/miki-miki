@@ -10,6 +10,16 @@ import '../utils/platform_info.dart';
 import 'app_animation_kit.dart';
 import 'app_tones.dart';
 import 'line_icons.dart';
+import 'app_hover.dart';
+
+/// The picture under the subtitle samples in the settings: a light landscape (sky, sun, clouds, mountains, hills) in
+/// place of a flat gradient, so the sample reads as subtitles over an ordinary frame would. Drawn for a wide, low box:
+/// the sun and the hills stay in view from a phone (≈3.5 : 1) to a wide PC dialog (≈7 : 1).
+const DecorationImage kSubtitleSampleBackdrop = DecorationImage(
+  image: AssetImage('assets/images/subtitle_sample_bg.jpg'),
+  fit: BoxFit.cover,
+  alignment: Alignment(0, 0.3),
+);
 
 class EdgeToEdgeSliderTrackShape extends RoundedRectSliderTrackShape {
   @override
@@ -534,7 +544,10 @@ class _AppSearchDropdownState<T> extends State<AppSearchDropdown<T>> with Widget
                 });
               },
               behavior: HitTestBehavior.opaque,
-              child: Padding(
+              child: AppHover(
+                radius: uiTheme.borderRadius(12 * scale),
+                cursor: SystemMouseCursors.click,
+                child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: 14 * scale),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -556,6 +569,7 @@ class _AppSearchDropdownState<T> extends State<AppSearchDropdown<T>> with Widget
                     Icon(Symbols.unfold_more_rounded, color: uiTheme.textMuted, size: 18 * scale),
                   ],
                 ),
+              ),
               ),
             ),
     );
@@ -693,7 +707,9 @@ class _AppSearchDropdownState<T> extends State<AppSearchDropdown<T>> with Widget
                         }
                       },
                       behavior: HitTestBehavior.opaque,
-                      child: Padding(
+                      child: AppHover(
+                        cursor: SystemMouseCursors.click,
+                        child: Padding(
                         padding: EdgeInsets.symmetric(vertical: 12 * scale, horizontal: 12 * scale),
                         child: Row(
                           children: [
@@ -709,6 +725,7 @@ class _AppSearchDropdownState<T> extends State<AppSearchDropdown<T>> with Widget
                             ),
                           ],
                         ),
+                      ),
                       ),
                     )
                   : filtered.isEmpty
@@ -1030,8 +1047,8 @@ class _AppLanguagePriorityListState extends State<AppLanguagePriorityList> {
               borderRadius: uiTheme.borderRadius(8 * scale),
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.04) : Colors.white.withValues(alpha: 0.05),
-              child: Container(
+              hoverColor: Colors.transparent,
+              child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: Container(
                 padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 8 * scale),
                 decoration: BoxDecoration(
                   borderRadius: uiTheme.borderRadius(8 * scale),
@@ -1053,7 +1070,7 @@ class _AppLanguagePriorityListState extends State<AppLanguagePriorityList> {
                     ),
                   ],
                 ),
-              ),
+              )),
             ),
           )
         else
@@ -1127,7 +1144,10 @@ class _AppLanguagePriorityListState extends State<AppLanguagePriorityList> {
                             });
                             widget.onChanged(list);
                           },
-                          child: Container(
+                          child: AppHover(
+                            radius: uiTheme.borderRadius(6 * scale),
+                            cursor: SystemMouseCursors.click,
+                            child: Container(
                             padding: EdgeInsets.symmetric(horizontal: 10 * scale, vertical: 5 * scale),
                             decoration: BoxDecoration(
                               color: uiTheme.bgElevated,
@@ -1142,6 +1162,7 @@ class _AppLanguagePriorityListState extends State<AppLanguagePriorityList> {
                                 fontSize: 11.5 * scale,
                               ),
                             ),
+                          ),
                           ),
                         );
                       }).toList(),
@@ -1261,9 +1282,9 @@ class AppSelectableTile extends StatelessWidget {
           borderRadius: radiusObj,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: AppAnimatedContainer(
+          child: AppHover(radius: radiusObj, child: AppAnimatedContainer(
             duration: AppAnim.fast,
             curve: AppAnim.easeOut,
             height: (subtitle == null ? 44 : 54) * scale,
@@ -1321,7 +1342,7 @@ class AppSelectableTile extends StatelessWidget {
                 ],
               ],
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -1535,10 +1556,11 @@ class AppPanelHeader extends StatelessWidget {
               radius: btn * 0.55,
               highlightColor: uiTheme.hoverOverlay,
               splashColor: uiTheme.hoverOverlay,
-              child: SizedBox.square(
+              hoverColor: Colors.transparent,
+              child: AppHover(circle: true, child: SizedBox.square(
                 dimension: btn,
                 child: Center(child: LineIconView(icon, size: touch ? 21 : 18 * scale, color: uiTheme.textSecondary)),
-              ),
+              )),
             ),
           ),
         );
@@ -1608,11 +1630,11 @@ class AppSelectableSurface extends StatelessWidget {
           borderRadius: radiusObj,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
           onLongPress: onLongPress,
           onSecondaryTap: onLongPress,
-          child: AppAnimatedContainer(
+          child: AppHover(radius: radiusObj, child: AppAnimatedContainer(
             duration: AppAnim.fast,
             curve: AppAnim.easeOut,
             height: height,
@@ -1626,7 +1648,7 @@ class AppSelectableSurface extends StatelessWidget {
               ),
             ),
             child: child,
-          ),
+          )),
         ),
       ),
     );
@@ -1682,9 +1704,9 @@ class AppSecondaryButton extends StatelessWidget {
             borderRadius: radiusObj,
             splashColor: Colors.transparent,
             highlightColor: uiTheme.touchHighlight,
-            hoverColor: uiTheme.hoverOverlay,
+            hoverColor: Colors.transparent,
             onTap: onTap,
-            child: Padding(
+            child: AppHover(radius: radiusObj, child: Padding(
               padding: EdgeInsets.symmetric(horizontal: (expand ? 0 : 14) * scale),
               child: Row(
                 mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
@@ -1703,7 +1725,7 @@ class AppSecondaryButton extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
+            )),
           ),
         ),
       ),
@@ -1772,9 +1794,9 @@ class AppMenuRow extends StatelessWidget {
           borderRadius: r,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: ConstrainedBox(
+          child: AppHover(radius: r, child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: mobile ? 52 : 50 * scale),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 7 * scale),
@@ -1808,7 +1830,7 @@ class AppMenuRow extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -1954,9 +1976,11 @@ class AppNavItem extends StatelessWidget {
           borderRadius: r,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: AppAnimatedContainer(
+          child: AppHover(
+            radius: r,
+            child: AppAnimatedContainer(
             duration: AppAnim.fast,
             curve: AppAnim.easeOut,
             height: 42 * scale,
@@ -1999,6 +2023,7 @@ class AppNavItem extends StatelessWidget {
                   ),
               ],
             ),
+          ),
           ),
         ),
       ),
@@ -2194,9 +2219,12 @@ class AppAccentButton extends StatelessWidget {
         borderRadius: r,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
+        hoverColor: Colors.transparent,
         onTap: onTap,
-        child: ConstrainedBox(
+        child: AppHover(
+          radius: r,
+          color: solid ? uiTheme.hoverOnAccent : null,
+          child: ConstrainedBox(
           // At least 48 dp tall on a phone
           constraints: BoxConstraints(minHeight: compact ? 44 * scale : (AppPlatform.isMobile ? AppPlatform.touchTarget : 0)),
           child: Padding(
@@ -2228,6 +2256,7 @@ class AppAccentButton extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
@@ -2272,9 +2301,9 @@ class AppCard extends StatelessWidget {
               borderRadius: r,
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
+              hoverColor: Colors.transparent,
               onTap: onTap,
-              child: content,
+              child: AppHover(radius: r, child: content),
             ),
     );
   }
@@ -2603,9 +2632,12 @@ class AppScrollBehavior extends MaterialScrollBehavior {
   @override
   Set<PointerDeviceKind> get dragDevices => {...super.dragDevices, PointerDeviceKind.mouse};
 
+  /// The list's own clipping holds while it stretches too (as in Flutter's default behavior): a row that lets its plates
+  /// run past its edges to the screen's (`clipBehavior: Clip.none`, the genres on a title page) lost them at the edges
+  /// for the moment of every stretch, so the plates there blinked
   @override
   Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) {
-    return StretchingOverscrollIndicator(axisDirection: details.direction, child: child);
+    return StretchingOverscrollIndicator(axisDirection: details.direction, clipBehavior: details.decorationClipBehavior ?? Clip.hardEdge, child: child);
   }
 }
 
@@ -2879,14 +2911,26 @@ class AppPressable extends StatefulWidget {
 class _AppPressableState extends State<AppPressable> {
   bool _down = false;
 
+  /// A stylus or a mouse over it (touch never hovers)
+  bool _hover = false;
+
   void _set(bool v) {
     if (_down != v && mounted) setState(() => _down = v);
+  }
+
+  void _setHover(bool v) {
+    if (_hover != v && mounted) setState(() => _hover = v);
   }
 
   @override
   Widget build(BuildContext context) {
     final on = widget.onTap != null;
-    return GestureDetector(
+    final press = uiTheme.isLight ? Colors.black.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.10);
+    return MouseRegion(
+      cursor: on ? SystemMouseCursors.click : MouseCursor.defer,
+      onEnter: on ? (_) => _setHover(true) : null,
+      onExit: (_) => _setHover(false),
+      child: GestureDetector(
       behavior: widget.behavior,
       onTap: widget.onTap,
       onTapDown: on ? (_) => _set(true) : null,
@@ -2900,10 +2944,10 @@ class _AppPressableState extends State<AppPressable> {
             child: IgnorePointer(
               child: AnimatedOpacity(
                 duration: _down ? Duration.zero : AppAnim.fast,
-                opacity: _down ? 1 : 0,
+                opacity: _down || (_hover && on) ? 1 : 0,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: uiTheme.isLight ? Colors.black.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.10),
+                    color: _down ? press : uiTheme.hoverOverlay,
                     borderRadius: widget.radius,
                   ),
                 ),
@@ -2911,6 +2955,7 @@ class _AppPressableState extends State<AppPressable> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -8,6 +8,7 @@ import '../services/ui_theme_service.dart';
 import '../services/mpv_config.dart';
 import 'app_animation_kit.dart';
 import 'app_ui_kit.dart';
+import 'app_hover.dart';
 
 class SubtitleSettingsDialog extends StatefulWidget {
   final double scale;
@@ -162,7 +163,8 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
                     InkWell(
                       onTap: _resetDefaults,
                       borderRadius: uiTheme.borderRadius(6 * scale),
-                      child: Padding(
+                      hoverColor: Colors.transparent,
+                      child: AppHover(radius: uiTheme.borderRadius(6 * scale), child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 4 * scale),
                         child: Row(
                           children: [
@@ -171,7 +173,7 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
                             Text('Скинути', style: TextStyle(fontFamily: 'Arial', color: uiTheme.textMuted, fontSize: 12 * scale, fontWeight: FontWeight.w500)),
                           ],
                         ),
-                      ),
+                      )),
                     ),
                     SizedBox(width: 6 * scale),
                     IconButton(
@@ -213,13 +215,14 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
                           InkWell(
                             onTap: _pickCustomFontFile,
                             borderRadius: uiTheme.borderRadius(6 * scale),
-                            child: Row(
+                            hoverColor: Colors.transparent,
+                            child: AppHover(radius: uiTheme.borderRadius(6 * scale), child: Row(
                               children: [
                                 Icon(Symbols.add_rounded, color: uiTheme.accentColor, size: 16 * scale),
                                 SizedBox(width: 2 * scale),
                                 Text('Свій шрифт', style: TextStyle(fontFamily: 'Arial', color: uiTheme.accentColor, fontSize: 11.5 * scale, fontWeight: FontWeight.bold)),
                               ],
-                            ),
+                            )),
                           ),
                         ],
                       ),
@@ -231,7 +234,10 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
                           final isCur = _font.toLowerCase() == f.toLowerCase();
                           return GestureDetector(
                             onTap: () { _font = f; _applyLive(); },
-                            child: Container(
+                            child: AppHover(
+                              radius: uiTheme.borderRadius(14 * scale),
+                              cursor: SystemMouseCursors.click,
+                              child: Container(
                               padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 6 * scale),
                               decoration: BoxDecoration(
                                 color: isCur ? uiTheme.accentWash : const Color(0xFF161616),
@@ -239,6 +245,7 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
                                 border: Border.all(color: isCur ? uiTheme.accentBorder : const Color(0xFF262626)),
                               ),
                               child: Text(f, style: TextStyle(fontFamily: 'Arial', color: isCur ? Colors.white : const Color(0xFFCCCCCC), fontSize: 12 * scale, fontWeight: isCur ? FontWeight.bold : FontWeight.w500)),
+                            ),
                             ),
                           );
                         }).toList(),
@@ -259,16 +266,23 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
                           final isCur = _textColor.toUpperCase() == hex.toUpperCase();
                           return GestureDetector(
                             onTap: () { _textColor = hex; _applyLive(); },
-                            child: Container(
+                            child: AppHover(
+                              overlay: false,
+                              cursor: SystemMouseCursors.click,
+                              child: Builder(builder: (context) => Container(
                               width: 32 * scale,
                               height: 32 * scale,
                               margin: EdgeInsets.only(right: 12 * scale),
                               decoration: BoxDecoration(
                                 color: col,
                                 shape: BoxShape.circle,
-                                border: Border.all(color: isCur ? uiTheme.accentColor : Colors.transparent, width: isCur ? 2.5 : 1.0),
+                                border: Border.all(
+                                  color: isCur ? uiTheme.accentColor : (AppHover.of(context) ? Colors.white70 : Colors.transparent),
+                                  width: isCur ? 2.5 : (AppHover.of(context) ? 2 : 1.0),
+                                ),
                               ),
                               child: isCur ? Icon(Symbols.check_rounded, color: Colors.black, size: 18 * scale) : null,
+                            )),
                             ),
                           );
                         }).toList(),
@@ -324,15 +338,11 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
       decoration: BoxDecoration(
         borderRadius: uiTheme.borderRadius(uiTheme.radius(14 * scale)),
         border: Border.all(color: const Color(0xFF282828)),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1E3C72), Color(0xFF2A5298), Color(0xFFE65C00), Color(0xFFF9D423)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: const Color(0xFF7896C8), // the landscape's sky while the picture loads
+        image: kSubtitleSampleBackdrop,
       ),
       child: Stack(
         children: [
-          Positioned.fill(child: Container(color: Colors.black.withValues(alpha: 0.35))),
           Align(
             alignment: Alignment.bottomCenter,
             child: Padding(

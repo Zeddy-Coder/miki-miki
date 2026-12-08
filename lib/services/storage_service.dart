@@ -229,9 +229,14 @@ class StorageService {
   static bool getShowSkipButton({bool fallback = true}) => _cache['show_skip_button'] as bool? ?? fallback;
   static void saveShowSkipButton(bool val) { _cache['show_skip_button'] = val; _isDirty = true; }
 
-  /// Finding the opening by listening (the first minutes of two episodes compared; on Wi-Fi or from downloads)
+  /// Finding the opening and the ending by listening (the first and the last minutes of two episodes compared)
   static bool getListenForSkips({bool fallback = true}) => _cache['listen_for_skips'] as bool? ?? fallback;
   static void saveListenForSkips(bool val) { _cache['listen_for_skips'] = val; _isDirty = true; }
+
+  /// Listening may spend mobile data too (on by default: a few minutes in the lowest quality cost far less than the
+  /// episode itself); off — Wi-Fi and downloads only
+  static bool getListenOnMobile({bool fallback = true}) => _cache['listen_on_mobile'] as bool? ?? fallback;
+  static void saveListenOnMobile(bool val) { _cache['listen_on_mobile'] = val; _isDirty = true; }
 
   /// The opening's / ending's song in the player: a card with its cover, where to listen to it (shown by default)
   static bool getShowThemeSongs({bool fallback = true}) => _cache['show_theme_songs'] as bool? ?? fallback;
@@ -252,6 +257,14 @@ class StorageService {
   /// Do not apply Anime4K to videos with a height of N pixels or more (0 means always apply)
   static int getAnime4kSkipHeight({int fallback = 0}) => (_cache['anime4k_skip_height'] as num?)?.toInt() ?? fallback;
   static void saveAnime4kSkipHeight(int height) { _cache['anime4k_skip_height'] = height; _isDirty = true; }
+
+  /// mpv's debanding strength: `off`, `soft`, `medium` (default), `strong` (`MpvConfig.debandOptions`)
+  static String getDeband({String fallback = 'medium'}) => _cache['deband'] as String? ?? fallback;
+  static void saveDeband(String level) { _cache['deband'] = level; _isDirty = true; }
+
+  /// Anime4K skips repeated frames (on by default: the picture is the same, the shaders work a third less)
+  static bool getAnime4kDedup({bool fallback = true}) => _cache['anime4k_dedup'] as bool? ?? fallback;
+  static void saveAnime4kDedup(bool val) { _cache['anime4k_dedup'] = val; _isDirty = true; }
 
   // --- Hikka catalog ---
   /// Title language in the catalog: ua | en | ja

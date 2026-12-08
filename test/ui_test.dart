@@ -10,7 +10,9 @@ import 'package:miki_miki/services/shortcut_catalog.dart';
 import 'package:miki_miki/services/ui_theme_service.dart';
 import 'package:miki_miki/widgets/app_animation_kit.dart';
 import 'package:miki_miki/widgets/app_settings_dialog.dart';
+import 'package:miki_miki/widgets/line_icons.dart';
 import 'package:miki_miki/widgets/osd_toast.dart';
+import 'package:miki_miki/widgets/player_kit.dart';
 import 'package:miki_miki/widgets/settings_drawer.dart';
 import 'package:miki_miki/widgets/shortcuts_view.dart';
 
@@ -75,6 +77,8 @@ void main() {
       expect(find.text('Anime4K · Режим A+A (HQ)'), findsOneWidget);
       expect(find.text('Ctrl'), findsOneWidget);
       expect(find.text('4'), findsOneWidget);
+      // The key caps keep their own height: once the toast stretched from top to bottom on a PC
+      expect(tester.getSize(find.byKey(const ValueKey('osd-plate'))).height, lessThan(80));
       await shot(tester, 'osd_anime4k');
 
       msg.value = const OsdMessage(icon: Symbols.volume_up_rounded, title: 'Гучність', detail: '65%', progress: 0.65);
@@ -118,6 +122,66 @@ void main() {
       await tick(tester, 400);
       await tester.tapAt(const Offset(320, 100));
       expect(taps, 1);
+    });
+  });
+
+  group('Плеєр і «Радіус заокруглення»', () {
+    tearDown(() => uiTheme.setRadiusKey('MD'));
+
+    Future<void> pump(WidgetTester tester) async {
+      setScreen(tester, 640, 360);
+      final msg = ValueNotifier<OsdMessage?>(const OsdMessage(icon: Symbols.volume_up_rounded, title: 'Гучність', detail: '65%', progress: 0.65));
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: const Color(0xFF3B4A57),
+          body: Stack(children: [
+            Center(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                PlayerCircleButton(onTap: () {}, child: LineIconView(LineIcon.pause, size: 24, color: PlayerTones.fg)),
+                const SizedBox(width: 12),
+                PlayerPill(text: '1×', onTap: () {}),
+                const SizedBox(width: 12),
+                PlayerIconButton(icon: LineIcon.gear, onTap: () {}),
+              ]),
+            ),
+            OsdToast(scale: 1.0, message: msg),
+          ]),
+        ),
+      ));
+      await tick(tester, 400);
+    }
+
+    testWidgets('з «Без» кнопки, пігулки й OSD квадратні; менше заокруглення — мʼякі кути; за замовчуванням і більше — круглі, як були', (tester) async {
+      BoxDecoration plate(Type type) =>
+          tester.widget<AnimatedContainer>(find.descendant(of: find.byType(type), matching: find.byType(AnimatedContainer)).first).decoration! as BoxDecoration;
+      BoxDecoration osd() => tester.widget<Container>(find.byKey(const ValueKey('osd-plate'))).decoration! as BoxDecoration;
+
+      await pump(tester);
+      expect(plate(PlayerCircleButton).shape, BoxShape.circle);
+      expect(plate(PlayerIconButton).shape, BoxShape.circle, reason: 'пляма під курсором чи пальцем');
+      expect(plate(PlayerPill).borderRadius, BorderRadius.circular(20), reason: 'висота 40: пігулка');
+      expect(osd().borderRadius, BorderRadius.circular(16));
+
+      uiTheme.setRadiusKey('Без');
+      await pump(tester);
+      for (final type in const [PlayerCircleButton, PlayerIconButton]) {
+        expect(plate(type).shape, BoxShape.rectangle, reason: '$type');
+        expect(plate(type).borderRadius, BorderRadius.zero, reason: '$type');
+      }
+      expect(plate(PlayerPill).borderRadius, BorderRadius.zero);
+      expect(osd().borderRadius, BorderRadius.zero);
+      await shot(tester, 'player_square');
+
+      uiTheme.setRadiusKey('XS');
+      await pump(tester);
+      expect(plate(PlayerCircleButton).borderRadius, BorderRadius.circular(12.5), reason: 'чверть від 50');
+      expect(plate(PlayerPill).borderRadius, BorderRadius.circular(10));
+
+      uiTheme.setRadiusKey('XL');
+      await pump(tester);
+      expect(plate(PlayerCircleButton).shape, BoxShape.circle);
+      expect(plate(PlayerPill).borderRadius, BorderRadius.circular(20), reason: 'не більше за пігулку');
     });
   });
 

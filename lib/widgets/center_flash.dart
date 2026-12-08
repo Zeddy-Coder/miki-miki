@@ -62,7 +62,7 @@ class _CenterFlashState extends State<CenterFlash> {
               width: 72 * scale,
               height: 72 * scale,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: PlayerTones.circleBig, shape: BoxShape.circle),
+              decoration: playerRoundPlate(72 * scale, PlayerTones.circleBig),
               child: LineIconView(_playing ? LineIcon.play : LineIcon.pause, size: 32 * scale, color: PlayerTones.fg, stroke: 1.2),
             ),
           ),

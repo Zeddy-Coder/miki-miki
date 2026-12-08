@@ -258,20 +258,24 @@ class _HikkaPersonPageState extends State<HikkaPersonPage> {
     final scale = _scale;
     final text = p.descriptionUa;
     if (text == null) return const SizedBox.shrink();
+    // A readable line on a wide window, as the title page's description
     return Padding(
       padding: EdgeInsets.only(top: 20 * scale),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Опис', style: hikkaStyle(15 * scale, weight: FontWeight.bold)),
-          SizedBox(height: 6 * scale),
-          HikkaSynopsis(
-            source: text,
-            scale: scale,
-            open: _route.memo['synopsis'] == true,
-            onOpen: (v) => _route.memo['synopsis'] = v,
-          ),
-        ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: hikkaReadableWidth(scale)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Опис', style: hikkaStyle(15 * scale, weight: FontWeight.bold)),
+            SizedBox(height: 6 * scale),
+            HikkaSynopsis(
+              source: text,
+              scale: scale,
+              open: _route.memo['synopsis'] == true,
+              onOpen: (v) => _route.memo['synopsis'] = v,
+            ),
+          ],
+        ),
       ),
     );
   }

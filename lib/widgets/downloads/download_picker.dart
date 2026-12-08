@@ -25,6 +25,7 @@ import '../hikka/hikka_watch_dialogs.dart' show QuietAction, WatchDialogFrame;
 import '../line_icons.dart';
 import '../settings_kit.dart';
 import 'download_kit.dart';
+import '../app_hover.dart';
 
 enum _Pick { next, unwatched, all, manual }
 
@@ -321,14 +322,14 @@ class _PickerBodyState extends State<_PickerBody> {
               customBorder: shape,
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
+              hoverColor: Colors.transparent,
               onTap: item != null
                   ? null
                   : () => setState(() {
                         _pick = _Pick.manual;
                         if (!_manual.remove(i)) _manual.add(i);
                       }),
-              child: SizedBox(
+              child: AppHover(shape: shape, child: SizedBox(
                 height: math.max(38 * scale, AppPlatform.isMobile ? 40.0 : 0),
                 child: Center(
                   child: Text(label,
@@ -337,7 +338,7 @@ class _PickerBodyState extends State<_PickerBody> {
                       softWrap: false,
                       style: hikkaStyle(14 * scale, color: fg, weight: on ? FontWeight.bold : FontWeight.normal)),
                 ),
-              ),
+              )),
             ),
           ),
           if (item != null) DownloadPlateMark(item: item, scale: scale, radius: radius),

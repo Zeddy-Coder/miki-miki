@@ -274,6 +274,22 @@ class HikkaProfileText {
     return units.take(2).join(' ');
   }
 
+  /// The same in short units, for a number on the profile card: "4 міс 29 дн", "5 год 20 хв", "0 хв"
+  static String watchTimeShort(int minutes) {
+    if (minutes <= 0) return '0 хв';
+    final months = minutes ~/ (30 * 24 * 60);
+    final days = (minutes ~/ (24 * 60)) % 30;
+    final hours = (minutes ~/ 60) % 24;
+    final mins = minutes % 60;
+    final units = <String>[
+      if (months > 0) '$months міс',
+      if (days > 0) '$days дн',
+      if (hours > 0) '$hours год',
+      if (mins > 0) '$mins хв',
+    ];
+    return units.take(2).join(' ');
+  }
+
   /// "Сьогодні", "Вчора", "11 листопада, середа"
   static String historyDay(DateTime when, DateTime now) {
     final diff = DateTime.utc(when.year, when.month, when.day).difference(DateTime.utc(now.year, now.month, now.day)).inDays;

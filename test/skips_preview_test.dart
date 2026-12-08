@@ -222,7 +222,7 @@ void main() {
       ),
     ));
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.ensureVisible(find.text('Шукати опенінґ за звуком'));
+    await tester.ensureVisible(find.text('Опенінґ і ендінґ за звуком'));
     await tester.pump(const Duration(milliseconds: 600));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/skips_p5.png'));
     // С6: the sound page on a phone (the audio delay row uses the same stepper)

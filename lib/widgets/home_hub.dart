@@ -16,6 +16,7 @@ import 'line_icons.dart';
 import 'local_library.dart';
 import 'settings_kit.dart';
 import 'update_prompt.dart';
+import 'app_hover.dart';
 
 /// The Miki Miki app shell: four main tabs ("Головна", "Огляд", "Списки", "Профіль") with Hikka
 /// content. A phone in portrait gets the bottom navigation, PC and wide screens a side menu. The content itself and open
@@ -250,7 +251,8 @@ class _HomeHubState extends State<HomeHub> {
             onTap: () => _nav.setMain(tab),
             splashColor: Colors.transparent,
             highlightColor: uiTheme.touchHighlight,
-            child: SizedBox(
+            hoverColor: Colors.transparent,
+            child: AppHover(child: SizedBox(
               height: HomeHub.bottomNavHeight,
               // 0 → 1 on selection: the icon and label smoothly turn yellow, the icon "bounces" a little
               child: TweenAnimationBuilder<double>(
@@ -280,7 +282,7 @@ class _HomeHubState extends State<HomeHub> {
                   );
                 },
               ),
-            ),
+            )),
           ),
         ),
       );

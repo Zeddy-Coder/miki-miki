@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/models/hikka_models.dart';
 import 'package:miki_miki/services/hikka_api.dart';
@@ -554,6 +555,88 @@ void main() {
       };
       notified = 0;
       nav.addListener(() => notified++);
+    });
+
+    testWidgets('нова сторінка, вкладка чи «Назад» забирають курсор із поля пошуку — клавіатура ховається; інший фокус лишається', (tester) async {
+      final field = FocusNode();
+      final keys = FocusNode();
+      addTearDown(field.dispose);
+      addTearDown(keys.dispose);
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: Column(children: [TextField(focusNode: field), Focus(focusNode: keys, child: const SizedBox(width: 10, height: 10))])),
+      ));
+      await tester.showKeyboard(find.byType(TextField));
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      nav.openAnime('frieren'); // a search result opened with the keyboard still up
+      await tester.pump();
+      expect(field.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      for (final step in <void Function()>[() => nav.back(), () => nav.setMain(MainTab.lists), () => nav.setTab(HikkaTab.schedule)]) {
+        await tester.showKeyboard(find.byType(TextField));
+        step();
+        await tester.pump();
+        expect(tester.testTextInput.isVisible, isFalse);
+      }
+
+      // The player's keys (a focus node that is not a text field) keep their focus
+      keys.requestFocus();
+      await tester.pump();
+      nav.openAnime('frieren-2');
+      await tester.pump();
+      expect(keys.hasFocus, isTrue);
+    });
+
+    testWidgets('меню, аркуш чи діалог поверх забирають курсор із поля під ними — після закриття клавіатура не вискакує', (tester) async {
+      final field = FocusNode();
+      final own = FocusNode();
+      addTearDown(field.dispose);
+      addTearDown(own.dispose);
+      await tester.pumpWidget(MaterialApp(
+        navigatorObservers: [TypingReleaseObserver()],
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Column(children: [
+              TextField(focusNode: field),
+              TextButton(
+                onPressed: () => showModalBottomSheet<void>(context: context, builder: (_) => const SizedBox(height: 120)),
+                child: const Text('аркуш'),
+              ),
+              TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => Dialog(child: TextField(focusNode: own, autofocus: true)),
+                ),
+                child: const Text('діалог'),
+              ),
+            ]),
+          ),
+        ),
+      ));
+
+      // The search typed into, then the keyboard hidden with "Back": the field keeps the cursor
+      await tester.showKeyboard(find.byType(TextField));
+      tester.testTextInput.hide();
+      expect(field.hasFocus, isTrue);
+
+      await tester.tap(find.text('аркуш'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10)); // the dimmed space closes the sheet
+      await tester.pumpAndSettle();
+      expect(field.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      // A dialog's own field still takes the cursor; closing it gives nothing back to the field underneath
+      await tester.showKeyboard(find.byType(TextField));
+      await tester.tap(find.text('діалог'));
+      await tester.pumpAndSettle();
+      expect(own.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      Navigator.of(tester.element(find.byType(Dialog))).pop();
+      await tester.pumpAndSettle();
+      expect(field.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
     });
 
     test('стек сторінок і «Назад»', () {

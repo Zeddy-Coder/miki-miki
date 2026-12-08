@@ -27,6 +27,7 @@ import 'hikka_home_page.dart';
 import 'hikka_lists_page.dart';
 import 'hikka_profile_page.dart';
 import 'hikka_user_profile.dart';
+import '../app_hover.dart';
 
 /// Hikka-based app content: four main tabs ("Головна", "Огляд", "Списки", "Профіль"; the bottom navigation
 /// or the `HomeHub` side menu switches them) and a stack of open pages over them (anime, character,
@@ -215,7 +216,7 @@ class _HikkaHubState extends State<HikkaHub> {
     final url = _routeUrl(r);
     final local = _local(r);
     // Only the kind of the page: the page itself starts with the name, title or anime it is about
-    return HikkaBackBar(
+    final bar = HikkaBackBar(
       scale: _scale,
       title: _routeTitle(r),
       onBack: _nav.back,
@@ -225,6 +226,9 @@ class _HikkaHubState extends State<HikkaHub> {
         if (url != null) HikkaLineButton(scale: _scale, icon: LineIcon.openOut, tooltip: 'Відкрити на hikka.io', iconSize: 21, onTap: () => _nav.urlOpener(url)),
       ],
     );
+    // Over the page's column, as the page under it (the local library and the settings keep their own layouts)
+    final own = r.kind == HikkaRouteKind.localLibrary || r.kind == HikkaRouteKind.settings;
+    return own ? bar : HikkaColumn(scale: _scale, child: bar);
   }
 
   /// Round "Back" over the banner: a darkened circle so it is visible on any image. The circle is [floatingButtonSize],
@@ -249,11 +253,12 @@ class _HikkaHubState extends State<HikkaHub> {
                 key: const ValueKey('anime-floating-back'),
                 customBorder: RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(size / 2)),
                 onTap: _nav.back,
-                child: SizedBox(
+                hoverColor: Colors.transparent,
+                child: AppHover(shape: RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(size / 2)), child: SizedBox(
                   width: size,
                   height: size,
                   child: Center(child: LineIconView(LineIcon.back, size: 22 * _scale, color: Colors.white)),
-                ),
+                )),
               ),
             ),
           ),

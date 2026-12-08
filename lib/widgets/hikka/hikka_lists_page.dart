@@ -29,6 +29,7 @@ import 'hikka_filter_sheet.dart';
 import 'hikka_my_list_bar.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_paged_list.dart';
+import '../app_hover.dart';
 
 /// The "Списки" tab: Hikka watch lists (watching, planned, completed, on hold, dropped) and favorites as pill tabs with
 /// the bookmark glyphs and counters; a quiet sort drop-down and a grid / rows switch; posters with a thin progress bar.
@@ -405,12 +406,13 @@ class _HikkaListsPageState extends State<HikkaListsPage> {
               radius: 20 * scale,
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              child: SizedBox.square(
+              hoverColor: Colors.transparent,
+              child: AppHover(circle: true, child: SizedBox.square(
                 dimension: AppPlatform.isMobile ? 40.0 : 34 * scale,
                 child: Center(
                   child: LineIconView(icon, size: 19 * scale, color: _rows == rows ? (uiTheme.isLight ? uiTheme.textPrimary : const Color(0xFFEEEEEE)) : uiTheme.textDarkMuted),
                 ),
-              ),
+              )),
             ),
           ),
         );
@@ -430,8 +432,8 @@ class _HikkaListsPageState extends State<HikkaListsPage> {
             borderRadius: uiTheme.borderRadius(8 * scale),
             splashColor: Colors.transparent,
             highlightColor: uiTheme.touchHighlight,
-            hoverColor: uiTheme.hoverOverlay,
-            child: Padding(
+            hoverColor: Colors.transparent,
+            child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: Padding(
               padding: EdgeInsets.symmetric(vertical: 8 * scale),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -444,7 +446,7 @@ class _HikkaListsPageState extends State<HikkaListsPage> {
                   ),
                 ],
               ),
-            ),
+            )),
           ),
         ),
       );
@@ -532,6 +534,7 @@ class _HikkaListsPageState extends State<HikkaListsPage> {
     final key = ValueKey('list-$tab-$_user-$_filterRev-$_rows');
     final content = HikkaCollapsingHeader(
       resetOn: tab,
+      maxWidth: HikkaLayout.maxContent(scale),
       header: header,
       body: HikkaSwipeTabs(
         index: tab,
@@ -570,6 +573,7 @@ class _HikkaListsPageState extends State<HikkaListsPage> {
         content,
         MobileSheetFrame(
           open: _sheetOpen,
+          overScreen: true,
           onDismiss: () => setState(() => _sheetOpen = false),
           child: HikkaFilterSheet(
             scale: scale,
@@ -599,6 +603,7 @@ class _HikkaListsPageState extends State<HikkaListsPage> {
     final pad = HikkaLayout.sidePad(context, scale);
     final inset = pad + 2 * scale;
     return HikkaCollapsingHeader(
+      maxWidth: HikkaLayout.maxContent(scale),
       header: HikkaTabHeader(scale: scale, title: 'Списки', subtitle: 'Ваш перегляд на Hikka'),
       body: HikkaPageFrame(
         scale: scale,
@@ -740,8 +745,8 @@ class _ListRow extends StatelessWidget {
         onSecondaryTapDown: (d) => unawaited(_menu(context, at: d.globalPosition)),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: _content(),
+        hoverColor: Colors.transparent,
+        child: AppHover(child: _content()),
       ),
     );
   }

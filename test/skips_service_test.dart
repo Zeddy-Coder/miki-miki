@@ -1,7 +1,8 @@
 // The skip service with fakes (AniSkip answers, synthetic sound instead of a decoder): the site's own times teach the
 // dub's shift; an unknown dub gets safe times, then exact ones after listening (the team's intro gets a skip of its
-// own); mobile data is not spent; corrections by hand; downloads; the driver's chapters follow the plan, and the
-// chapters menu shows the shift and where the times come from.
+// own); a title no base knows gets its opening and ending by listening (the ending near the episode's end); mobile data
+// is spent only when allowed and only while the player is ahead; corrections by hand; downloads; the driver's chapters
+// follow the plan, and the chapters menu shows the shift and where the times come from.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +16,8 @@ import 'package:miki_miki/services/downloads/download_models.dart';
 import 'package:miki_miki/services/network_status.dart';
 import 'package:miki_miki/services/skips/anime_skip.dart';
 import 'package:miki_miki/services/skips/aniskip.dart';
+import 'package:miki_miki/services/skips/audio_print.dart' show printRate;
+import 'package:miki_miki/services/skips/audio_probe.dart' show Pcm;
 import 'package:miki_miki/services/skips/skip_align.dart';
 import 'package:miki_miki/services/skips/skip_profiles.dart';
 import 'package:miki_miki/services/skips/skip_service.dart';
@@ -34,28 +37,53 @@ double opAt(int n) => 20.0 + 5 * n;
 final _song = music(2, 60);
 final _intro = music(1, 8);
 
-/// The first 150 s of episode [n] of the dub: the intro, talk, the opening (8 s later than AniSkip's), talk
-Int16List firstMinutes(int n) {
+/// The first 150 s of episode [n] of the dub: the intro, talk, the opening (8 s later than AniSkip's), talk; [song]:
+/// false — no opening at all (a finale that starts with the story)
+Int16List firstMinutes(int n, {bool song = true}) {
   final before = opAt(n);
-  return pcmEpisode([_intro, speech(10 * n, before), _song, speech(10 * n + 1, 150 - 8 - before - 60)], noise: n, gain: n.isEven ? 0.85 : 1);
+  return pcmEpisode([_intro, speech(10 * n, before), song ? _song : speech(10 * n + 5, 60), speech(10 * n + 1, 150 - 8 - before - 60)],
+      noise: n, gain: n.isEven ? 0.85 : 1);
 }
+
+final _ending = music(3, 70);
+
+/// [a] with [b] over it from [at] s (a voice over the music)
+Float64List over(Float64List a, Float64List b, double at) {
+  final out = Float64List.fromList(a);
+  final from = (at * printRate).round();
+  for (var i = 0; i < b.length && from + i < out.length; i++) {
+    out[from + i] += b[i] * 1.6;
+  }
+  return out;
+}
+
+/// The last 150 s of episode [n]: the last scene, the ending (70 s, the dub reading its credits over 3 s of it — another
+/// voice in every episode), the next episode's preview; [song]: false — an ending of its own
+Int16List lastMinutes(int n, {bool song = true}) => pcmEpisode(
+    [speech(30 * n, 35), over(song ? _ending : music(70 + n, 70), speech(30 * n + 1, 3), 20), speech(30 * n + 2, 45)],
+    noise: 40 + n, gain: n.isEven ? 0.9 : 1);
 
 int epOf(String url) => int.parse(RegExp(r'e(\d+)').allMatches(url).last.group(1)!);
 
 class Fx {
-  Fx({bool listen = true}) {
+  /// [bases]: AniSkip knows the title; [mobile]: listening may spend mobile data; [plain]: episodes with neither the
+  /// opening nor the ending of the rest; [op]: AniSkip's "op" of every episode (start, end, its version's length)
+  /// instead of the real one
+  Fx({bool listen = true, bool bases = true, this.mobile = true, Set<int> plain = const {}, (double, double, double)? op}) {
     service = SkipService(
       aniskip: AniSkip(
         persist: false,
         get: (u) async {
           asked.add(u);
+          if (!bases) return (404, '{"found":false,"results":[],"message":"No skip times found","statusCode":404}');
           final n = int.parse(u.pathSegments.last);
+          final (s, e, len) = op ?? (opAt(n), opAt(n) + 60, 1420.0);
           return (
             200,
             jsonEncode({
               'found': true,
               'results': [
-                {'interval': {'startTime': opAt(n), 'endTime': opAt(n) + 60}, 'skipType': 'op', 'skipId': 'op$n', 'episodeLength': 1420.0},
+                {'interval': {'startTime': s, 'endTime': e}, 'skipType': 'op', 'skipId': 'op$n', 'episodeLength': len},
                 {'interval': {'startTime': 1330.0, 'endTime': 1410.0}, 'skipType': 'ed', 'skipId': 'ed$n', 'episodeLength': 1420.0},
               ],
             }),
@@ -71,13 +99,15 @@ class Fx {
       ),
       profiles: profiles,
       decode: (url, {headers = const {}, start = 0, length = 240}) async {
-        decoded.add(url);
-        return firstMinutes(epOf(url));
+        decoded.add(start < 0 ? '$url#end' : url);
+        final n = epOf(url);
+        return start < 0 ? Pcm(lastMinutes(n, song: !plain.contains(n)), start: ours - 150) : Pcm(firstMinutes(n, song: !plain.contains(n)));
       },
       malId: (k) async => 52991,
       videoOf: (sourceId, e) async => Video(url: 'https://moon/${e.url}/1080.m3u8', title: '480p'),
       network: () => net,
       listenOn: () => listen,
+      mobileOn: () => mobile,
       printsDir: dir.path,
       listenDelay: Duration.zero,
       listenLength: 150,
@@ -85,6 +115,7 @@ class Fx {
     );
   }
 
+  bool mobile;
   final box = <String, dynamic>{};
   late final SkipProfiles profiles = SkipProfiles(load: () => box, save: (m) => box.addAll(jsonDecode(jsonEncode(m)) as Map<String, dynamic>));
   final List<Uri> asked = [];
@@ -187,6 +218,33 @@ void main() {
     expect(f.decoded.length, 2, reason: 'the shift is known: no need to listen again');
   });
 
+  test('a short "opening" of AniSkip at the very start is a «Заставка» at once; listening finds the real one after it', () async {
+    // Black Clover S2 1: AniSkip's "op" from 0:00 on our very length is a cold open; the song comes later
+    final f = Fx(op: (0, 30, ours));
+    addTearDown(f.dispose);
+    await f.service.attach(f.req(1));
+    final z = f.stamp(ChapterType.prologue)!;
+    expect((z.start, z.end, z.exact), (0, 30, false));
+    expect(f.stamp(ChapterType.opening), isNull, reason: 'no opening, so no song card over the prologue');
+
+    // The version is ours, yet the start is listened to: the opening is where the song is
+    await f.until(() => f.stamp(ChapterType.opening) != null);
+    final op = f.stamp(ChapterType.opening)!;
+    expect(op.start, closeTo(33 + SkipService.edgeIn, 0.35));
+    expect(op.end, closeTo(93 - SkipService.edgeOut, 0.35));
+    expect(f.stamp(ChapterType.prologue), isNotNull, reason: 'the cold open before it stays a «Заставка» button');
+    expect(f.service.current.value!.source, 'AniSkip + аналіз звуку');
+
+    // The base was right after all (its stretch is in the heard opening): the heard opening alone
+    final g = Fx(op: (0, 70, ours));
+    addTearDown(g.dispose);
+    await g.service.attach(g.req(1));
+    expect(g.stamp(ChapterType.prologue), isNotNull);
+    await g.until(() => g.stamp(ChapterType.opening) != null);
+    expect(g.stamp(ChapterType.prologue), isNull);
+    expect(g.stamp(ChapterType.opening)!.start, closeTo(33 + SkipService.edgeIn, 0.35));
+  });
+
   test('the log says what AniSkip had and what came of it — and why nothing', () async {
     final keep = AppLog.instance;
     final log = AppLog.instance = AppLog();
@@ -216,14 +274,69 @@ void main() {
     expect(lines().last, 'Команда А · 3, відео 1450 с; AniSkip: номер серії невідомий → пропусків нема');
   });
 
-  test('mobile data is not spent on listening', () async {
-    final f = Fx();
+  test('mobile data: not spent when the setting forbids it; else only while the player is ahead', () async {
+    final keep = AppLog.instance;
+    final log = AppLog.instance = AppLog();
+    addTearDown(() => AppLog.instance = keep);
+    final f = Fx(mobile: false);
     addTearDown(f.dispose);
-    f.net.apply(online: true, metered: true);
+    f.net.apply(online: true, metered: true, type: 'mobile');
     await f.service.attach(f.req(1));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(f.decoded, isEmpty);
     expect(f.stamp(ChapterType.opening)!.exact, isFalse);
+    expect(log.entries.map((e) => e.message), contains('аналіз звуку: лише через Wi-Fi чи для завантажених серій (зараз mobile)'));
+
+    // Allowed: listening waits until the player has the video in hand, so the episode itself is not held up
+    f.mobile = true;
+    await f.service.attach(f.req(1));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(f.decoded, isEmpty, reason: 'nothing is ahead of the player yet');
+    f.service.progress(4, 20);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(f.decoded, isEmpty, reason: '16 s ahead: not enough');
+    f.service.progress(8, 40);
+    await f.until(() => f.service.current.value?.exact == true);
+    expect(f.decoded.map(epOf), [1, 2]);
+  });
+
+  test('a title no base knows: the opening at the start, the ending near the end — both by listening', () async {
+    final f = Fx(bases: false);
+    addTearDown(f.dispose);
+    await f.service.attach(f.req(1));
+    await f.until(() => f.stamp(ChapterType.opening) != null);
+    final plan = f.service.current.value!;
+    expect(plan.source, 'аналіз звуку');
+    final op = f.stamp(ChapterType.opening)!;
+    expect(op.start, closeTo(opAt(1) + 8 + SkipService.edgeIn, 0.35));
+    expect(op.end, closeTo(opAt(1) + 68 - SkipService.edgeOut, 0.35));
+    expect(f.stamp(ChapterType.ending), isNull);
+    expect(f.decoded.map(epOf), [1, 2], reason: 'the start only, for now');
+
+    // The end is listened to when the episode nears it
+    f.service.progress(600, 700);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(f.decoded, hasLength(2), reason: 'too early: an episode left now costs nothing more');
+    f.service.progress(ours - 470, ours - 400);
+    await f.until(() => f.stamp(ChapterType.ending) != null);
+    expect(f.decoded.skip(2), ['https://moon/e1/1080.m3u8#end', 'https://moon/e2/1080.m3u8#end']);
+    final ed = f.stamp(ChapterType.ending)!;
+    // The credits read over 3 s of the song do not split it
+    expect(ed.start, closeTo(ours - 115 + SkipService.edgeIn, 0.35));
+    expect(ed.end, closeTo(ours - 45 - SkipService.edgeOut, 0.35));
+    expect(ed.exact, isTrue);
+    expect(ed.name, 'Ендінґ');
+    final two = f.profiles.episode('hikka:frieren', Fx.group, '2')!;
+    expect((two.hasOp, two.hasEd), (true, true), reason: 'the neighbour heard both too');
+    expect(f.dir.listSync().length, 4);
+
+    // The next episode: both were heard already — nothing to decode, nothing to wait for
+    await f.service.attach(f.req(2));
+    expect(f.stamp(ChapterType.opening), isNotNull);
+    expect(f.stamp(ChapterType.ending)!.start, closeTo(ours - 115 + SkipService.edgeIn, 0.35));
+    f.service.progress(ours - 100, ours - 20);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(f.decoded, hasLength(4));
   });
 
   test('a hand correction moves every episode of the dub; the opening can be marked where it starts', () async {
@@ -296,6 +409,40 @@ void main() {
     r.driver.stop();
     expect(f.service.current.value, isNull);
     expect(r.driver.skipPlan, isNull);
+  });
+
+  test('a neighbour without the songs (the finale) gives way to the other one', () async {
+    final f = Fx(bases: false, plain: {3});
+    addTearDown(f.dispose);
+    await f.service.attach(f.req(2));
+    await f.until(() => f.stamp(ChapterType.opening) != null);
+    expect(f.decoded.map(epOf), [2, 3, 1], reason: 'the next one first, then the previous');
+    expect(f.stamp(ChapterType.opening)!.start, closeTo(opAt(2) + 8 + SkipService.edgeIn, 0.35));
+    expect(f.profiles.episode('hikka:frieren', Fx.group, '3')!.hasOp, isFalse, reason: 'the finale has none');
+    expect(f.profiles.introFor('hikka:frieren', Fx.group), closeTo(8, 0.5), reason: 'the dub\'s intro was heard with it all the same');
+
+    f.service.progress(ours - 470, ours - 400);
+    await f.until(() => f.stamp(ChapterType.ending) != null);
+    expect(f.decoded.skip(3).map(epOf), [2, 3, 1]);
+    expect(f.stamp(ChapterType.ending)!.start, closeTo(ours - 115 + SkipService.edgeIn, 0.35));
+  });
+
+  test('the driver tells the skips where the player is: the ending is heard near the end, and counts as the credits', () async {
+    final f = Fx(bases: false);
+    addTearDown(f.dispose);
+    final r = Rig(skips: f.service);
+    await r.driver.start(r.launch());
+    r.started(dur: const Duration(seconds: 1450));
+    await f.until(() => r.driver.chapters.any((c) => c.title == 'Opening'));
+    expect(r.driver.chapters.where((c) => c.title == 'Ending'), isEmpty);
+    r.engine.position = const Duration(seconds: 990);
+    r.engine.buffer = const Duration(seconds: 1060);
+    r.driver.tick();
+    await f.until(() => r.driver.chapters.any((c) => c.title == 'Ending'));
+    final ed = r.driver.chapters.firstWhere((c) => c.title == 'Ending');
+    expect(ed.startTime.inMilliseconds / 1000, closeTo(ours - 115 + SkipService.edgeIn, 0.35));
+    expect(ed.autoSkip, isTrue, reason: 'heard on this very video: exact');
+    r.driver.stop();
   });
 
   test('a gap in the dub\'s numbering (Gintama: 1, 3, 4…) keeps AniSkip; numbers that are not Hikka\'s do not', () async {

@@ -5,6 +5,7 @@ import '../services/ui_theme_service.dart';
 import '../utils/platform_info.dart';
 import 'app_animation_kit.dart';
 import 'design_kit.dart' show showAppPicker;
+import 'app_hover.dart';
 
 /// Settings building blocks: flat groups without cards. A muted caption above the rows; each row has an icon on the left,
 /// a title with a grey line under it (the current value or a hint), a switch / mark on the right.
@@ -281,8 +282,8 @@ class SettingsRow extends StatelessWidget {
             borderRadius: radius,
             splashColor: Colors.transparent,
             highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-            hoverColor: uiTheme.hoverOverlay,
-            child: content,
+            hoverColor: Colors.transparent,
+            child: AppHover(radius: radius, child: content),
           );
     return SettingsSpot(id: title, radius: radius, child: row);
   }
@@ -718,8 +719,8 @@ class SettingsSectionTile extends StatelessWidget {
       borderRadius: radius,
       splashColor: Colors.transparent,
       highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-      hoverColor: uiTheme.hoverOverlay,
-      child: ConstrainedBox(
+      hoverColor: Colors.transparent,
+      child: AppHover(radius: radius, child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: 62 * scale),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: _rowPadH * scale, vertical: 9 * scale),
@@ -746,7 +747,7 @@ class SettingsSectionTile extends StatelessWidget {
             ],
           ),
         ),
-      ),
+      )),
     );
   }
 }
@@ -814,9 +815,9 @@ class _SettingsTabStripState extends State<SettingsTabStrip> {
                   customBorder: RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(26)),
                   splashColor: Colors.transparent,
                   highlightColor: uiTheme.touchHighlight,
-                  hoverColor: uiTheme.hoverOverlay,
+                  hoverColor: Colors.transparent,
                   onTap: () => widget.onChanged(id),
-                  child: Padding(
+                  child: AppHover(shape: RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(26)), child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: (mobile ? 14 : 13) * scale),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -834,7 +835,7 @@ class _SettingsTabStripState extends State<SettingsTabStrip> {
                         ),
                       ],
                     ),
-                  ),
+                  )),
                 ),
               ),
             ),

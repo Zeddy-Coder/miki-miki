@@ -15,6 +15,7 @@ import '../app_animation_kit.dart';
 import '../app_ui_kit.dart';
 import 'hikka_common.dart';
 import 'hikka_watch_dialogs.dart';
+import '../app_hover.dart';
 
 const Color _errorColor = Color(0xFFE57373);
 
@@ -215,7 +216,8 @@ class HikkaLoginButton extends StatelessWidget {
           splashColor: Colors.transparent,
           highlightColor: Colors.black.withValues(alpha: 0.08),
           onTap: () => unawaited(HikkaLoginDialog.show(context, scale: scale)),
-          child: SizedBox(
+          hoverColor: Colors.transparent,
+          child: AppHover(shape: shape, child: SizedBox(
             height: math.max(44 * scale, AppPlatform.isMobile ? AppPlatform.touchTarget : 0.0),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 22 * scale),
@@ -226,7 +228,7 @@ class HikkaLoginButton extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          )),
         ),
       ),
     );

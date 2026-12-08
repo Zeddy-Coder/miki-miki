@@ -24,6 +24,7 @@ import 'package:miki_miki/widgets/hikka/hikka_community_cards.dart';
 import 'package:miki_miki/widgets/hikka/hikka_hub.dart';
 import 'package:miki_miki/widgets/hikka/hikka_page_kit.dart';
 import 'package:miki_miki/widgets/hikka/hikka_settings_dialog.dart';
+import 'package:miki_miki/widgets/hikka/hikka_filter_sheet.dart';
 import 'package:miki_miki/widgets/home_hub.dart';
 
 import 'support/fakes.dart';
@@ -855,6 +856,43 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('широке вікно з двома банерами: крапок стільки, скільки місць, остання вмикається в кінці, далі — знову перший', (tester) async {
+      setScreen(tester, kDesktop); // 1280: банер 640 і сусід поруч — видно два
+      await tester.pumpWidget(app(HikkaBannerCarousel(
+        items: [for (final a in server.animeList.take(6)) HikkaAnime.fromJson(a)],
+        scale: 1.0,
+        pad: 24,
+        autoAdvance: const Duration(seconds: 3),
+        artLoader: (_) async => const {},
+      )));
+      // Шість банерів, видно два: прокрутка закінчується, коли п'ятий ліворуч, — п'ять місць
+      expect(find.byKey(const ValueKey('banner-dot-4')), findsOneWidget);
+      expect(find.byKey(const ValueKey('banner-dot-5')), findsNothing, reason: 'шостий банер ніколи не стає першим — зайвої крапки немає');
+      final pager = find.byType(PageView);
+      int page() => tester.widget<PageView>(pager).controller!.page!.round();
+      double dot(int i) => tester.getSize(find.byKey(ValueKey('banner-dot-$i'))).width;
+      // Один оберт таймера: він спрацьовує кожні 3 с, гортання встигає закінчитися за секунду
+      var first = true;
+      Future<void> tick() async {
+        await tester.pump(Duration(milliseconds: first ? 3000 : 2000));
+        first = false;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1000));
+      }
+
+      for (var i = 0; i < 4; i++) {
+        await tick();
+      }
+      expect(page(), 4, reason: 'дійшла до кінця');
+      await tester.pump(const Duration(milliseconds: 400)); // the dot grows after the page is reached
+      expect(dot(4), greaterThan(dot(0)), reason: 'остання крапка активна (довша)');
+      await tick();
+      expect(page(), 0, reason: 'з кінця — знову на початок, а не стоїть');
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(dot(0), greaterThan(dot(4)));
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('підкладка сторінки тайтлу: банер зʼявляється, коли адреса відома; без нього — порожньо', (tester) async {
       setScreen(tester, kDesktop);
       final anime = HikkaAnime.fromJson(server.animeList.first);
@@ -1132,6 +1170,45 @@ void main() {
           ),
           pad: pad,
         );
+
+    testWidgets('телефон: панель фільтрів каталогу лежить над шапкою «Огляду» й нижньою навігацією — її верх видно, а затемнення закриває все під нею', (tester) async {
+      phone();
+      // A 20:9 phone (1080×2400 at 2.625): the "Огляд" header and the bottom navigation leave the catalog less room
+      // than the sheet's two thirds of the screen, so in the page it slid up under the header
+      setScreen(tester, const Size(412, 915));
+      await tester.pumpWidget(home(pad: const EdgeInsets.fromLTRB(0, 32, 0, 24)));
+      await load(tester);
+      await tester.tap(find.text('Огляд'));
+      await load(tester, rounds: 6);
+      HikkaNav.instance.setTab(HikkaTab.anime);
+      await load(tester);
+      await tester.tap(find.byTooltip('Фільтри'));
+      await load(tester, rounds: 8);
+      expect(tester.takeException(), isNull);
+
+      /// Whether a finger at [f]'s middle lands on it (nothing lies over it)
+      bool reachable(Finder f) {
+        final target = tester.renderObject(f);
+        return tester.hitTestOnBinding(tester.getCenter(f)).path.any((e) => e.target == target);
+      }
+
+      final sheet = find.byType(HikkaFilterSheet);
+      final title = find.descendant(of: sheet, matching: find.text('Фільтри'));
+      final handle = find.byWidgetPredicate((w) => w.runtimeType.toString() == '_GrabHandle');
+      expect(reachable(handle), isTrue, reason: 'верх панелі (ручка) не ховається під шапкою «Огляду»');
+      expect(reachable(title), isTrue);
+      expect(reachable(find.descendant(of: sheet, matching: find.text('Сортування'))), isTrue);
+      expect(tester.getTopLeft(title).dy, greaterThan(32), reason: 'під рядком стану');
+      expect(reachable(find.descendant(of: sheet, matching: find.textContaining('Показати'))), isTrue);
+      await shot(tester, 'homehub_filters_phone');
+
+      // The dimming lies over the bottom navigation too: a tap there closes the sheet and does not switch the tab
+      await tester.tapAt(tester.getCenter(find.text('Головна').last));
+      await load(tester, rounds: 8);
+      expect(HikkaNav.instance.main, MainTab.discover);
+      expect(reachable(find.text('Головна').last), isTrue, reason: 'панель закрилась, навігація знову під пальцем');
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('телефон: чотири пункти нижньої навігації; вкладки відкриваються ліниво; «Назад» веде на «Головну»', (tester) async {
       phone();

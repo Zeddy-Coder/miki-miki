@@ -8,6 +8,7 @@ import '../utils/formatters.dart';
 import '../utils/platform_info.dart';
 import 'app_animation_kit.dart';
 import 'app_dock_widgets.dart';
+import 'app_hover.dart';
 
 /// Collapsed player: a compact card in the corner of the home page.
 /// Playback continues; a click expands the player back.
@@ -66,8 +67,8 @@ class CollapsedPlayer extends StatelessWidget {
                 onTap: onExpand,
                 splashColor: Colors.transparent,
                 highlightColor: uiTheme.touchHighlight,
-                hoverColor: uiTheme.hoverOverlay,
-                child: Padding(
+                hoverColor: Colors.transparent,
+                child: AppHover(child: Padding(
                   // The video flush against the card edges (no frame around it), the rest with padding
                   padding: EdgeInsets.only(right: 8 * scale),
                   child: Row(
@@ -149,7 +150,7 @@ class CollapsedPlayer extends StatelessWidget {
                       ),
                     ],
                   ),
-                ),
+                )),
               ),
               // Progress (in per mille: ~1 update per second, not 24–60)
               AppProgressLine(

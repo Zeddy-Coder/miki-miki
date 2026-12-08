@@ -33,6 +33,7 @@ import '../../utils/app_clock.dart';
 import '../line_icons.dart';
 import '../settings_kit.dart';
 import 'sources_dialog.dart';
+import '../app_hover.dart';
 
 /// "Дивитись" on the anime page (right under the header): the main button "Дивитись / Продовжити · серія N" and one
 /// quiet line under it (the team, how much is watched, the quality) with the gray "Перегляд" button. Everything else (the
@@ -257,9 +258,9 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
             borderRadius: r,
             splashColor: Colors.transparent,
             highlightColor: uiTheme.touchHighlight,
-            hoverColor: uiTheme.hoverOverlay,
+            hoverColor: Colors.transparent,
             onTap: () => _openMenu(t, groups),
-            child: plate,
+            child: AppHover(radius: r, child: plate),
           ),
         ),
       ),
@@ -542,12 +543,17 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _openMenu(t, groups),
-                child: Row(
+                child: AppHover(
+                  overlay: false,
+                  cursor: SystemMouseCursors.click,
+                  child: Builder(builder: (context) {
+                  final hover = AppHover.of(context);
+                  return Row(
                   children: [
                     LineIconView(
                       warn ? LineIcon.warning : (g.isSub ? LineIcon.subtitles : LineIcon.mic),
                       size: 18 * scale,
-                      color: warn ? watchWarnColor() : uiTheme.textMuted,
+                      color: warn ? watchWarnColor() : (hover ? uiTheme.accentColor : uiTheme.textMuted),
                     ),
                     SizedBox(width: 10 * scale),
                     Expanded(
@@ -555,7 +561,7 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
                         TextSpan(
                           style: hikkaStyle(13 * scale, color: uiTheme.textMuted),
                           children: [
-                            TextSpan(text: g.teamLabel, style: TextStyle(color: _bright, fontWeight: FontWeight.w600)),
+                            TextSpan(text: g.teamLabel, style: TextStyle(color: hover ? uiTheme.accentColor : _bright, fontWeight: FontWeight.w600)),
                             TextSpan(text: ' · $rest'),
                             if (dl != null) dl,
                           ],
@@ -565,6 +571,8 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
                       ),
                     ),
                   ],
+                );
+                  }),
                 ),
               ),
             ),
@@ -682,9 +690,9 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: Container(
+          child: AppHover(shape: shape, child: Container(
             height: 34 * scale,
             padding: EdgeInsets.symmetric(horizontal: 14 * scale),
             alignment: Alignment.center,
@@ -692,7 +700,7 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
               label,
               style: hikkaStyle(13 * scale, weight: selected ? FontWeight.bold : FontWeight.normal, color: selected ? uiTheme.textPrimary : uiTheme.textSecondary),
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -711,8 +719,8 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
         onTap: () => Navigator.of(ctx).pop(v),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Padding(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Padding(
           padding: EdgeInsets.symmetric(horizontal: 18 * scale, vertical: 9 * scale),
           child: Row(
             children: [
@@ -744,7 +752,7 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
               if (selected) ...[SizedBox(width: 12 * scale), LineIconView(LineIcon.check, size: 22 * scale, color: uiTheme.accentColor)],
             ],
           ),
-        ),
+        )),
       ),
     );
   }
@@ -827,11 +835,11 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
               borderRadius: uiTheme.borderRadius(6 * scale),
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
-              child: Padding(
+              hoverColor: Colors.transparent,
+              child: AppHover(radius: uiTheme.borderRadius(6 * scale), child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 8 * scale),
                 child: Text(all ? 'Згорнути' : 'Показати всі $total ›', style: hikkaStyle(12 * scale, color: uiTheme.textDarkMuted)),
-              ),
+              )),
             ),
           ),
       ],
@@ -862,11 +870,11 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
         customBorder: shape,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
+        hoverColor: Colors.transparent,
         onTap: onStart,
         onLongPress: toggle,
         onSecondaryTap: toggle,
-        child: SizedBox(
+        child: AppHover(shape: shape, child: SizedBox(
           height: math.max(38 * scale, AppPlatform.isMobile ? 40.0 : 0),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -877,7 +885,7 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
               ),
             ],
           ),
-        ),
+        )),
       ),
     );
     final plate = download == null ? button : Stack(children: [button, DownloadPlateMark(item: download, scale: scale, radius: 10 * scale)]);
@@ -977,12 +985,7 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
     );
   }
 
-  bool _hikkaSeen(String key, int index) {
-    final h = _hikkaEpisodes;
-    if (h <= 0) return false;
-    final m = RegExp(r'^(\d+)(?:~\d+)?$').firstMatch(key);
-    return m != null ? int.parse(m.group(1)!) <= h : index < h;
-  }
+  bool _hikkaSeen(String key, int index) => seenOnHikka(key, index, _hikkaEpisodes);
 
   /// The line of the "Завантажити серії" row: what of the dub is on the device or on its way
   String _downloadsLine(String animeKey, WatchGroup g, int total) {

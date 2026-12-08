@@ -60,11 +60,18 @@ class PlaybackStats {
   final double expectedFps;
   final String hwdecActive;
   final double avSyncDiff;
+  /// What the video is in and its size, as mpv decodes it (`video-codec`, `video-params/w|h`; 0 — unknown)
   final String videoCodec;
+  final int videoWidth;
+  final int videoHeight;
   final String audioCodec;
 
   /// What goes to the speakers: channels (and what they came from), rate, the output (`MpvConfig.describeAudioOutput`)
   final String audioOutput;
+
+  /// Frames a second after the video filters (mpv's `estimated-vf-fps`): with Anime4K's repeated-frames filter, what
+  /// the shaders actually work on; 0 — unknown
+  final double filteredFps;
 
   const PlaybackStats({
     this.totalDroppedFrames = 0,
@@ -75,8 +82,11 @@ class PlaybackStats {
     this.expectedFps = 23.976,
     this.hwdecActive = "nvdec-copy",
     this.avSyncDiff = 0.0,
-    this.videoCodec = "HEVC",
+    this.videoCodec = '—',
     this.audioCodec = "AAC",
     this.audioOutput = '—',
+    this.filteredFps = 0.0,
+    this.videoWidth = 0,
+    this.videoHeight = 0,
   });
 }

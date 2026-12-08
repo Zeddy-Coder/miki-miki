@@ -34,6 +34,9 @@ class MpvRemoteEngine implements RemoteEngine {
   Duration get duration => player.state.duration;
 
   @override
+  Duration get buffer => player.state.buffer;
+
+  @override
   bool get playing => player.state.playing;
 
   @override

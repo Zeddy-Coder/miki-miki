@@ -10,6 +10,7 @@ import '../../services/ui_theme_service.dart';
 import '../app_animation_kit.dart';
 import '../app_ui_kit.dart';
 import 'hikka_markdown_view.dart' show HikkaSpoilerBox;
+import '../app_hover.dart';
 
 /// Hikka article text (a Slate editor document): paragraphs, headings, lists, quotes, spoilers, images,
 /// image groups, videos and links (to anime, characters, collections and articles, inside the app).
@@ -361,9 +362,9 @@ class HikkaSlateImage extends StatelessWidget {
         borderRadius: r,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
+        hoverColor: Colors.transparent,
         onTap: () => HikkaImageViewer.show(context, gallery ?? [url], initial: gallery == null ? 0 : gallery!.indexOf(url)),
-        child: ClipRRect(
+        child: AppHover(radius: r, child: ClipRRect(
           borderRadius: r,
           child: LayoutBuilder(
             builder: (context, c) {
@@ -390,7 +391,7 @@ class HikkaSlateImage extends StatelessWidget {
               return AppAnimatedSize(alignment: Alignment.topCenter, child: image);
             },
           ),
-        ),
+        )),
       ),
     );
   }

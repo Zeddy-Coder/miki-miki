@@ -4,15 +4,16 @@
 /// The player tells which episode plays ([SkipService.attach]); the plan for it is in [SkipService.current] and changes
 /// when more is learned (listening found the opening, a correction by hand). Where it comes from, in order:
 /// 1. the site's own times (Moon) — exact; compared with AniSkip's they teach the dub's start shift;
-/// 2. what listening found in this very episode — the opening, the dub's intro;
+/// 2. what listening found in this very episode — the opening, the dub's intro, the ending;
 /// 3. AniSkip's times moved by the dub's start shift (`SkipProfiles.shiftFor`: listening, the site, a correction);
 /// 4. AniSkip's times made safe (`alignSkips`): a button only where every possible shift has the opening.
-/// Listening (`_listen`) compares the first minutes of two episodes of the dub: on Wi-Fi or from downloads only.
+/// Listening (`_listen`) compares the first minutes of two episodes of the dub, and their last minutes where no base has
+/// an ending (near the episode's end): on Wi-Fi, from downloads, or on mobile data when allowed — then only while the
+/// player has enough of the video in hand.
 library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -75,13 +76,22 @@ class SkipService {
   final Future<Video?> Function(String sourceId, SEpisode episode) _videoOf;
   final NetworkStatus Function() _network;
   final bool Function() _listenOn;
+  final bool Function() _mobileOn;
   final String? _printsDir;
 
   /// Listening waits this long after the start (the player buffers first)
   final Duration listenDelay;
 
-  /// How much of an episode's start is listened to (seconds)
+  /// How much of an episode's start (and of its end) is listened to (seconds)
   final double listenLength;
+
+  /// The end is listened to this long before the episode ends (seconds): late enough not to spend anything on an episode
+  /// left early, early enough to be heard before the ending comes
+  final double endLead;
+
+  /// On mobile data listening waits until the player has this much of the video in hand (seconds): its download must
+  /// not hold up the episode itself
+  final double aheadForMobile;
 
   /// Fingerprinting and comparing run here (an isolate in the app; at once in tests)
   final Future<R> Function<M, R>(R Function(M) fn, M message) _compute;
@@ -95,9 +105,12 @@ class SkipService {
     Future<Video?> Function(String sourceId, SEpisode episode)? videoOf,
     NetworkStatus Function()? network,
     bool Function()? listenOn,
+    bool Function()? mobileOn,
     String? printsDir,
     this.listenDelay = const Duration(seconds: 6),
     this.listenLength = 240,
+    this.endLead = 480,
+    this.aheadForMobile = 30,
     Future<R> Function<M, R>(R Function(M) fn, M message)? run,
   })  : _aniskip = aniskip ?? AniSkip.instance,
         _animeSkip = animeSkip ?? AnimeSkip.instance,
@@ -107,6 +120,7 @@ class SkipService {
         _videoOf = videoOf ?? _siteVideo,
         _network = network ?? (() => NetworkStatus.instance),
         _listenOn = listenOn ?? StorageService.getListenForSkips,
+        _mobileOn = mobileOn ?? StorageService.getListenOnMobile,
         _printsDir = printsDir,
         _compute = run ?? _isolate;
 
@@ -126,6 +140,15 @@ class SkipService {
   Timer? _listenTimer;
   final Set<String> _listening = {};
 
+  /// What of the current episode still waits for its moment: the start (after [listenDelay]) and the end (near the end)
+  bool _startDue = false;
+  bool _endDue = false;
+  bool _delayed = false;
+
+  /// The player's place and how much of the video it has loaded ahead of it ([progress]), seconds
+  double _position = 0;
+  double _ahead = 0;
+
   SkipRequest? get request => _req;
 
   // ── The player's episode ─────────────────────────────────────────────────
@@ -134,6 +157,8 @@ class SkipService {
   Future<void> attach(SkipRequest r) async {
     _req = r;
     _listenTimer?.cancel();
+    _startDue = _endDue = _delayed = false;
+    _position = _ahead = 0;
     if (r.site.isNotEmpty) {
       current.value = SkipPlan(key: r.key, stamps: r.site, source: 'сайт');
       unawaited(_learnFromSite(r));
@@ -144,8 +169,21 @@ class SkipService {
     if (_req?.key != r.key) return;
     final why = _whyNotListen(r);
     if (why == null) {
-      _listenTimer = Timer(listenDelay, () => unawaited(_listen(r)));
-      AppLog.i('пропуск', 'аналіз звуку: за ${listenDelay.inSeconds} с слухатиму початок ${r.epKey} і сусідньої серії');
+      final (start, end) = _parts(r);
+      _startDue = start;
+      _endDue = end;
+      final when = [
+        if (_startDue) 'початок ${r.epKey} і сусідньої серії — за ${listenDelay.inSeconds} с',
+        if (_endDue) '${_startDue ? 'кінець' : 'кінець ${r.epKey} і сусідньої серії'} — за ${(endLead / 60).round()} хв до кінця',
+      ].join(', ');
+      final wait = _patient(r) ? ' (мобільний інтернет: коли плеєр матиме ${aheadForMobile.round()} с наперед)' : '';
+      AppLog.i('пропуск', 'аналіз звуку: слухатиму $when$wait');
+      if (_startDue) {
+        _listenTimer = Timer(listenDelay, () {
+          _delayed = true;
+          _maybeListen();
+        });
+      }
     } else if (why.isNotEmpty) {
       AppLog.i('пропуск', 'аналіз звуку: $why');
     }
@@ -155,7 +193,31 @@ class SkipService {
   void detach() {
     _req = null;
     _listenTimer?.cancel();
+    _startDue = _endDue = false;
     current.value = null;
+  }
+
+  /// The player's [position] in the episode and how far it has the video loaded ([buffered]), seconds — every few
+  /// seconds while it plays: the end is listened to near the end, and on mobile data only while the player is ahead
+  void progress(double position, double buffered) {
+    _position = position;
+    _ahead = buffered - position;
+    _maybeListen();
+  }
+
+  /// Listening that waits for its moment starts when it comes
+  void _maybeListen() {
+    final r = _req;
+    if (r == null || (!_startDue && !_endDue)) return;
+    if (_patient(r) && _ahead < aheadForMobile) return;
+    if (_startDue && _delayed) {
+      _startDue = false;
+      unawaited(_listen(r, start: true, end: false));
+    }
+    if (_endDue && _position >= r.duration - endLead) {
+      _endDue = false;
+      unawaited(_listen(r, start: false, end: true));
+    }
   }
 
   /// The last plan written to the log (a plan that did not change is not written again)
@@ -256,11 +318,19 @@ class SkipService {
     // The opening heard in this episode replaces AniSkip's (exact on this very video; a little inside its edges, so a
     // skip never lands in the episode itself)
     if (useHeard) {
-      stamps.removeWhere((s) => s.type == ChapterType.opening || s.type == ChapterType.mixedOp);
-      stamps.add(TimeStamp(heard.opStart! + edgeIn, heard.opEnd! - edgeOut, 'Опенінґ', ChapterType.opening));
+      final (os, oe) = (heard.opStart!, heard.opEnd!);
+      // A doubtful opening of the base («Заставка») goes too where the heard one covers it: the base was right after all
+      stamps.removeWhere((s) => s.type == ChapterType.opening || s.type == ChapterType.mixedOp || (s.type == ChapterType.prologue && s.start < oe && s.end > os));
+      stamps.add(TimeStamp(os + edgeIn, oe - edgeOut, 'Опенінґ', ChapterType.opening));
+    }
+    // The ending heard in this episode's last minutes (listened to only where no base had one)
+    final useHeardEd = heard != null && heard.hasEd && !byHand;
+    if (useHeardEd) {
+      stamps.removeWhere((s) => s.type == ChapterType.ending);
+      stamps.add(TimeStamp(heard.edStart! + edgeIn, heard.edEnd! - edgeOut, 'Ендінґ', ChapterType.ending));
+    }
+    if (useHeard || useHeardEd || (aligned != null && known?.source == 'audio')) {
       source = aligned == null ? 'аналіз звуку' : '$bases + аналіз звуку';
-    } else if (aligned != null && known?.source == 'audio') {
-      source = '$bases + аналіз звуку';
     }
     // The dub's own intro: exact when heard in this episode; from other episodes only as a button
     final intro = heard?.intro ?? _profiles.introFor(r.animeKey, r.group);
@@ -299,20 +369,36 @@ class SkipService {
   /// Why [r] is not listened to (for the log; empty: nothing to learn, said nowhere); null — it is
   String? _whyNotListen(SkipRequest r) {
     if (!_listenOn()) return 'вимкнено в налаштуваннях';
-    if (_profiles.episode(r.animeKey, r.group, r.epKey)?.hasOp == true) return '';
-    // A base marked a version of this very length: its times are exact already
-    final plan = current.value;
-    if (plan != null && plan.exact && plan.shift?.source == 'length') return '';
-    final known = _profiles.shiftFor(r.animeKey, r.group);
-    // The dub's shift was already heard (or set by hand), and a base has times: nothing more to learn
-    if (known != null && known.exact && (known.source == 'audio' || known.source == 'user') && current.value?.stamps.isNotEmpty == true) return '';
+    final (start, end) = _parts(r);
+    if (!start && !end) return '';
     if (_canFetch(r.video.url)) return null;
     final net = _network();
     return net.allows(wifiOnly: false) ? 'лише через Wi-Fi чи для завантажених серій (зараз ${net.type.isEmpty ? 'лімітна мережа' : net.type})' : 'немає інтернету';
   }
 
-  /// Downloaded files cost nothing; the network only when it is not metered (Wi-Fi)
-  bool _canFetch(String url) => !url.startsWith('http') || _network().allows(wifiOnly: true);
+  /// What of [r] is still worth listening to: the start (the opening, the dub's intro and shift) and the end (the
+  /// ending, where no base has one: theirs are moved onto our video by the shift heard at the start)
+  (bool, bool) _parts(SkipRequest r) {
+    final heard = _profiles.episode(r.animeKey, r.group, r.epKey);
+    final plan = current.value;
+    var start = heard?.hasOp != true;
+    // A doubtful opening of a base («Заставка», see `doubtfulOpening`) is checked by ear whatever else is known: the
+    // episode's real opening may come after it, or there may be none
+    final doubtful = plan?.stamps.any((t) => t.type == ChapterType.prologue) == true;
+    // A base marked a version of this very length: its times are exact already
+    if (!doubtful && plan != null && plan.exact && plan.shift?.source == 'length') start = false;
+    // The dub's shift was already heard (or set by hand), and a base has times: nothing more to learn
+    final known = _profiles.shiftFor(r.animeKey, r.group);
+    if (!doubtful && known != null && known.exact && (known.source == 'audio' || known.source == 'user') && plan?.stamps.isNotEmpty == true) start = false;
+    final end = heard?.hasEd != true && plan?.stamps.any((t) => t.type == ChapterType.ending) != true;
+    return (start, end);
+  }
+
+  /// Downloaded files cost nothing; the network — Wi-Fi, or mobile data when the setting allows it
+  bool _canFetch(String url) => !url.startsWith('http') || _network().allows(wifiOnly: !_mobileOn());
+
+  /// Listening to [r] costs mobile data now: it waits until the player is ahead
+  bool _patient(SkipRequest r) => r.video.url.startsWith('http') && _network().metered;
 
   static String _hash(String s) {
     var h = 0xcbf29ce484222325;
@@ -325,11 +411,13 @@ class SkipService {
 
   String get _dir => _printsDir ?? '${StorageService.appBasePath}${Platform.pathSeparator}skip_prints';
 
-  File _printFile(String animeKey, WatchGroup g, String epKey) => File('$_dir${Platform.pathSeparator}${_hash('$animeKey|${g.id}|$epKey')}.bin');
+  /// The fingerprint of the episode's first minutes, or of its last ones ([end])
+  File _printFile(String animeKey, WatchGroup g, String epKey, {bool end = false}) =>
+      File('$_dir${Platform.pathSeparator}${_hash('$animeKey|${g.id}|$epKey${end ? '|end' : ''}')}.bin');
 
-  Future<AudioPrint?> _storedPrint(String animeKey, WatchGroup g, String epKey) async {
+  Future<AudioPrint?> _storedPrint(String animeKey, WatchGroup g, String epKey, {bool end = false}) async {
     try {
-      final f = _printFile(animeKey, g, epKey);
+      final f = _printFile(animeKey, g, epKey, end: end);
       if (!await f.exists()) return null;
       return AudioPrint.fromBytes(await f.readAsBytes());
     } catch (_) {
@@ -337,15 +425,15 @@ class SkipService {
     }
   }
 
-  Future<AudioPrint?> _printOf(String animeKey, WatchGroup g, String epKey, Video v) async {
-    final stored = await _storedPrint(animeKey, g, epKey);
+  Future<AudioPrint?> _printOf(String animeKey, WatchGroup g, String epKey, Video v, {bool end = false}) async {
+    final stored = await _storedPrint(animeKey, g, epKey, end: end);
     if (stored != null) return stored;
     if (!_canFetch(v.url)) return null;
-    final pcm = await _decode(v.url, headers: v.headers, start: 0, length: listenLength);
+    final pcm = await _decode(v.url, headers: v.headers, start: end ? -listenLength : 0, length: listenLength);
     if (pcm == null) return null;
     final print = await _compute(_printOf_, pcm);
     try {
-      final f = _printFile(animeKey, g, epKey);
+      final f = _printFile(animeKey, g, epKey, end: end);
       await f.parent.create(recursive: true);
       await f.writeAsBytes(print.toBytes());
       await _prune(f.parent);
@@ -368,29 +456,31 @@ class SkipService {
     }
   }
 
-  static AudioPrint _printOf_(Int16List pcm) => audioPrint(pcm);
+  static AudioPrint _printOf_(Pcm pcm) => audioPrint(pcm.samples, offset: pcm.start);
 
   static List<PrintRun> _runsOf(List<AudioPrint> pair) => commonRuns(pair[0], pair[1]);
 
-  /// The episode next to [r] that can be listened to (a downloaded one first, then the next, then the previous)
-  Future<(String, AudioPrint)?> _neighbour(SkipRequest r) async {
+  /// The episode next to [r] that can be listened to, with the fingerprint of its start or its [end]: one heard already
+  /// nearby first, then the next, the previous, the one after next (a downloaded copy before the site); not one of
+  /// [skip] (compared already). [videos]: the neighbours' videos found in this listening
+  Future<(String, AudioPrint)?> _neighbour(SkipRequest r, {bool end = false, Map<int, Future<Video?>>? videos, Set<String> skip = const {}}) async {
     final g = r.group;
     final keys = episodeKeysOf(g);
-    // Already heard ones nearby first: they cost nothing (far ones may have another opening)
+    // Already heard ones nearby first: they cost nothing (far ones may have another opening or ending)
     for (var d = 1; d <= 6; d++) {
       for (final i in [r.index + d, r.index - d]) {
-        if (i < 0 || i >= keys.length) continue;
-        final p = await _storedPrint(r.animeKey, g, keys[i]);
+        if (i < 0 || i >= keys.length || skip.contains(keys[i])) continue;
+        final p = await _storedPrint(r.animeKey, g, keys[i], end: end);
         if (p != null) return (keys[i], p);
       }
     }
     for (final i in [r.index + 1, r.index - 1, r.index + 2]) {
-      if (i < 0 || i >= g.episodes.length || i == r.index) continue;
+      if (i < 0 || i >= g.episodes.length || i == r.index || skip.contains(keys[i])) continue;
       if (_req?.key != r.key) return null; // another episode opened meanwhile
       try {
-        final v = await _videoOf(g.sourceId, g.episodes[i]);
+        final v = await (videos ?? {}).putIfAbsent(i, () => _videoOf(g.sourceId, g.episodes[i]));
         if (v == null) continue;
-        final p = await _printOf(r.animeKey, g, keys[i], v);
+        final p = await _printOf(r.animeKey, g, keys[i], v, end: end);
         if (p != null) return (keys[i], p);
       } catch (e) {
         AppLog.d('пропуск', 'сусідня серія для аналізу недоступна: $e');
@@ -399,43 +489,91 @@ class SkipService {
     return null;
   }
 
-  /// Listens to the first minutes of [r] and of another episode of the dub: their common opening on each timeline, the
-  /// dub's intro, and from them the dub's start shift against AniSkip
-  Future<void> _listen(SkipRequest r, {Future<(String, AudioPrint)?> Function()? pair}) async {
-    if (!_listening.add(r.key)) return;
+  /// Listens to [r] and another episode of the dub: their first minutes ([start]) — the common opening on each
+  /// timeline, the dub's intro, and from them the dub's start shift against AniSkip — and their last minutes ([end]) —
+  /// the common ending. [pair]: the other episode's fingerprint of the start or of the end (a download's), else a
+  /// neighbour's
+  Future<void> _listen(SkipRequest r, {bool start = true, bool end = false, Future<(String, AudioPrint)?> Function(bool end)? pair}) async {
+    final key = '${r.key}#${start ? 'start' : ''}${end ? 'end' : ''}';
+    if (!_listening.add(key)) return;
     // The player's episode: listening stops when another one opens (a download is listened to to the end)
     bool gone() => pair == null && _req?.key != r.key;
+    final videos = <int, Future<Video?>>{};
+    Future<(String, AudioPrint)?> other(bool end, Set<String> skip) async {
+      if (pair == null) return _neighbour(r, end: end, videos: videos, skip: skip);
+      final p = await pair(end);
+      return p == null || skip.contains(p.$1) ? null : p;
+    }
+
     try {
-      final mine = await _printOf(r.animeKey, r.group, r.epKey, r.video);
-      if (mine == null || gone()) return;
-      final other = await (pair ?? () => _neighbour(r))();
-      if (other == null) {
-        AppLog.i('пропуск', 'аналіз звуку: немає другої серії для порівняння (${r.group.teamLabel})');
-        return;
-      }
-      final runs = await _compute(_runsOf, [mine, other.$2]);
       final times = await _times(r) ?? const <AniSkipTime>[];
-      final hint = _profiles.teamHint(r.group) ?? 0;
-      final op = versionsOf(times, const [SkipKind.op, SkipKind.mixedOp], r.duration, expected: hint).firstOrNull;
-      final heard = listenRuns(runs, opLength: op?.length);
-      AppLog.i('пропуск', 'аналіз звуку ${r.group.teamLabel} ${r.epKey}↔${other.$1}: заставка ${heard.intro?.toStringAsFixed(1) ?? '—'} с, опенінґ ${heard.opening ?? '—'}');
-      if (heard.opening == null && heard.intro == null) return;
-      final o = heard.opening;
-      _profiles.saveEpisode(r.animeKey, r.group, r.epKey, EpisodeListen(opStart: o?.aStart, opEnd: o?.aEnd, intro: heard.intro));
-      _profiles.saveEpisode(r.animeKey, r.group, other.$1, EpisodeListen(opStart: o?.bStart, opEnd: o?.bEnd, intro: heard.intro));
-      if (heard.intro != null) _profiles.setIntro(r.animeKey, r.group, heard.intro!);
-      final shift = o == null ? null : shiftFromOpening(times, r.duration, o.aStart, o.length, expected: hint);
-      if (shift != null) _profiles.observe(r.animeKey, r.group, shift.$1, 'audio');
+      if (start) await _listenStart(r, times, other, gone);
+      if (end && !gone()) await _listenEnd(r, other, gone);
       if (_req?.key == r.key) await refresh();
     } catch (e) {
       AppLog.w('пропуск', 'аналіз звуку не вдався: $e');
     } finally {
-      _listening.remove(r.key);
+      _listening.remove(key);
+    }
+  }
+
+  /// How many other episodes the start or the end is compared with at most: a neighbour without the song (the finale
+  /// with no opening, an episode with an ending of its own) gives way to the next one
+  static const int listenTries = 2;
+
+  Future<void> _listenStart(SkipRequest r, List<AniSkipTime> times, Future<(String, AudioPrint)?> Function(bool end, Set<String> skip) other, bool Function() gone) async {
+    final mine = await _printOf(r.animeKey, r.group, r.epKey, r.video);
+    if (mine == null || gone()) return;
+    final tried = <String>{};
+    for (var attempt = 0; attempt < listenTries && !gone(); attempt++) {
+      final o2 = await other(false, tried);
+      if (o2 == null) {
+        if (tried.isEmpty) AppLog.i('пропуск', 'аналіз звуку: немає другої серії для порівняння (${r.group.teamLabel})');
+        return;
+      }
+      tried.add(o2.$1);
+      final runs = await _compute(_runsOf, [mine, o2.$2]);
+      final hint = _profiles.teamHint(r.group) ?? 0;
+      final op = versionsOf(times, const [SkipKind.op, SkipKind.mixedOp], r.duration, expected: hint).firstOrNull;
+      // A doubtful opening's length is no hint: it would turn the real, longer opening down
+      final heard = listenRuns(runs, opLength: op == null || doubtfulOpening(op) ? null : op.length);
+      AppLog.i('пропуск', 'аналіз звуку ${r.group.teamLabel} ${r.epKey}↔${o2.$1}: заставка ${heard.intro?.toStringAsFixed(1) ?? '—'} с, опенінґ ${heard.opening ?? '—'}');
+      if (heard.opening == null && heard.intro == null) continue;
+      final o = heard.opening;
+      _profiles.saveEpisode(r.animeKey, r.group, r.epKey, EpisodeListen(opStart: o?.aStart, opEnd: o?.aEnd, intro: heard.intro));
+      _profiles.saveEpisode(r.animeKey, r.group, o2.$1, EpisodeListen(opStart: o?.bStart, opEnd: o?.bEnd, intro: heard.intro));
+      if (heard.intro != null) _profiles.setIntro(r.animeKey, r.group, heard.intro!);
+      if (o == null) continue;
+      final shift = shiftFromOpening(times, r.duration, o.aStart, o.length, expected: hint);
+      if (shift != null) _profiles.observe(r.animeKey, r.group, shift.$1, 'audio');
+      return;
+    }
+  }
+
+  /// The last minutes of [r] and of another episode: the ending they share (an episode with an ending of its own —
+  /// another song, the opening's song at the end of the finale — has none in common with any, and no skip)
+  Future<void> _listenEnd(SkipRequest r, Future<(String, AudioPrint)?> Function(bool end, Set<String> skip) other, bool Function() gone) async {
+    final mine = await _printOf(r.animeKey, r.group, r.epKey, r.video, end: true);
+    if (mine == null || gone()) return;
+    final tried = <String>{};
+    for (var attempt = 0; attempt < listenTries && !gone(); attempt++) {
+      final o2 = await other(true, tried);
+      if (o2 == null) {
+        if (tried.isEmpty) AppLog.i('пропуск', 'аналіз звуку: немає другої серії для порівняння кінця (${r.group.teamLabel})');
+        return;
+      }
+      tried.add(o2.$1);
+      final ed = listenEnding(await _compute(_runsOf, [mine, o2.$2]));
+      AppLog.i('пропуск', 'аналіз звуку ${r.group.teamLabel} ${r.epKey}↔${o2.$1}, кінець: ендінґ ${ed ?? '—'}');
+      if (ed == null) continue;
+      _profiles.saveEpisode(r.animeKey, r.group, r.epKey, EpisodeListen(edStart: ed.aStart, edEnd: ed.aEnd));
+      _profiles.saveEpisode(r.animeKey, r.group, o2.$1, EpisodeListen(edStart: ed.bStart, edEnd: ed.bEnd));
+      return;
     }
   }
 
   /// A download finished: AniSkip's times for it are fetched now (they are kept for watching offline), and with another
-  /// downloaded episode of the dub ([dub]) both are listened to at once (local files cost nothing)
+  /// downloaded episode of the dub ([dub]) both are listened to at once, the start and the end (local files cost nothing)
   Future<void> onDownloaded(DownloadItem item, {required Iterable<DownloadItem> dub, required Video? Function(DownloadItem) videoOf}) async {
     try {
       if (item.timestamps.isNotEmpty) return; // the site's own times came with it
@@ -446,16 +584,21 @@ class SkipService {
       // Only the dub's name and id matter here (what was learned is kept by them)
       final g = WatchGroup(id: item.groupId, sourceId: item.sourceId, label: item.groupLabel, isSub: item.isSub, episodes: const []);
       final r = SkipRequest(animeKey: item.animeKey, group: g, index: -1, epKey: item.epKey, number: number, duration: item.duration, video: v);
-      await _times(r);
-      if (!_listenOn() || _profiles.episode(item.animeKey, g, item.epKey)?.hasOp == true) return;
+      final times = await _times(r) ?? const <AniSkipTime>[];
+      if (!_listenOn()) return;
+      // The start until its opening is heard; the end until its ending is, where no base has one
+      final heard = _profiles.episode(item.animeKey, g, item.epKey);
+      final start = heard?.hasOp != true;
+      final end = heard?.hasEd != true && versionsOf(times, const [SkipKind.ed, SkipKind.mixedEd], r.duration).isEmpty;
+      if (!start && !end) return;
       // The nearest other downloaded episode of the dub
       final others = [for (final o in dub) if (o.id != item.id && o.epKey != item.epKey && o.timestamps.isEmpty) o]
         ..sort((a, b) => (a.order - item.order).abs().compareTo((b.order - item.order).abs()));
       for (final o in others) {
         final ov = videoOf(o);
         if (ov == null) continue;
-        await _listen(r, pair: () async {
-          final p = await _printOf(o.animeKey, g, o.epKey, ov);
+        await _listen(r, start: start, end: end, pair: (atEnd) async {
+          final p = await _printOf(o.animeKey, g, o.epKey, ov, end: atEnd);
           return p == null ? null : (o.epKey, p);
         });
         return;

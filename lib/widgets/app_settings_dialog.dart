@@ -21,6 +21,7 @@ import '../services/watch_service.dart';
 import '../services/system_fonts.dart';
 import '../services/ui_theme_service.dart';
 import '../services/mpv_config.dart';
+import '../services/mpv_reader.dart';
 import '../services/player_state_controller.dart';
 import '../services/shortcut_catalog.dart';
 import 'app_tones.dart';
@@ -31,9 +32,11 @@ import 'hikka/hikka_cards.dart' show HikkaProgressBar;
 import 'hikka/hikka_page_kit.dart';
 import 'hikka/hikka_settings_dialog.dart';
 import 'app_animation_kit.dart';
+import 'app_zoom.dart';
 import 'shortcuts_view.dart';
 import 'update_prompt.dart';
 import '../utils/platform_info.dart';
+import 'app_hover.dart';
 
 class AppSettingsDialog extends StatefulWidget {
   final double scale;
@@ -129,11 +132,13 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
   late bool _autoSkip;
   late bool _showSkipButton;
   late bool _listenSkips;
+  late bool _listenMobile;
   late bool _themeSongs;
   late PlayerOrientation _playerOrientation;
 
   // Sound
   late bool _pitchCorrection;
+  late String _deband;
   late String _defaultAudioLang;
   late List<String> _audioLangPriorities;
 
@@ -142,6 +147,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
   late Anime4kMode _a4kMode;
   late Anime4kQuality _a4kQuality;
   late int _a4kSkipHeight;
+  late bool _a4kDedup;
 
   // Hotkeys
   late KeyScheme _keyScheme;
@@ -172,10 +178,12 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
   late bool _initialAutoSkip;
   late bool _initialShowSkipButton;
   late bool _initialListenSkips;
+  late bool _initialListenMobile;
   late bool _initialThemeSongs;
   late PlayerOrientation _initialPlayerOrientation;
 
   late bool _initialPitchCorrection;
+  late String _initialDeband;
   late String _initialDefaultAudioLang;
   late List<String> _initialAudioLangPriorities;
 
@@ -183,6 +191,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
   late Anime4kMode _initialA4kMode;
   late Anime4kQuality _initialA4kQuality;
   late int _initialA4kSkipHeight;
+  late bool _initialA4kDedup;
   late KeyScheme _initialKeyScheme;
 
   final List<String> _builtInFonts = SystemFonts.available;
@@ -283,10 +292,12 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
     _autoSkip = StorageService.getAutoSkipChapters();
     _showSkipButton = StorageService.getShowSkipButton();
     _listenSkips = StorageService.getListenForSkips();
+    _listenMobile = StorageService.getListenOnMobile();
     _themeSongs = StorageService.getShowThemeSongs();
     _playerOrientation = PlayerOrientation.parse(StorageService.getPlayerOrientation());
 
     _pitchCorrection = StorageService.getPitchCorrection();
+    _deband = StorageService.getDeband();
     _defaultAudioLang = StorageService.getDefaultAudioLang();
     _audioLangPriorities = StorageService.getAudioLangPriorities();
 
@@ -296,6 +307,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
     _a4kMode = a4k.mode;
     _a4kQuality = a4k.quality;
     _a4kSkipHeight = a4k.skipHeight;
+    _a4kDedup = a4k.dedup;
     _keyScheme = widget.controller.keyScheme;
   }
 
@@ -325,10 +337,12 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
     _initialAutoSkip = _autoSkip;
     _initialShowSkipButton = _showSkipButton;
     _initialListenSkips = _listenSkips;
+    _initialListenMobile = _listenMobile;
     _initialThemeSongs = _themeSongs;
     _initialPlayerOrientation = _playerOrientation;
 
     _initialPitchCorrection = _pitchCorrection;
+    _initialDeband = _deband;
     _initialDefaultAudioLang = _defaultAudioLang;
     _initialAudioLangPriorities = List<String>.from(_audioLangPriorities);
 
@@ -336,6 +350,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
     _initialA4kMode = _a4kMode;
     _initialA4kQuality = _a4kQuality;
     _initialA4kSkipHeight = _a4kSkipHeight;
+    _initialA4kDedup = _a4kDedup;
     _initialKeyScheme = _keyScheme;
   }
 
@@ -370,14 +385,17 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
         _autoSkip != _initialAutoSkip ||
         _showSkipButton != _initialShowSkipButton ||
         _listenSkips != _initialListenSkips ||
+        _listenMobile != _initialListenMobile ||
         _themeSongs != _initialThemeSongs ||
         _playerOrientation != _initialPlayerOrientation ||
         _pitchCorrection != _initialPitchCorrection ||
+        _deband != _initialDeband ||
         !_listEquals(_audioLangPriorities, _initialAudioLangPriorities) ||
         _a4kEnabled != _initialA4kEnabled ||
         _a4kMode != _initialA4kMode ||
         _a4kQuality != _initialA4kQuality ||
         _a4kSkipHeight != _initialA4kSkipHeight ||
+        _a4kDedup != _initialA4kDedup ||
         _keyScheme != _initialKeyScheme;
   }
 
@@ -413,6 +431,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
         uiTheme.reset();
         _themeMode = UiThemeService.defaultThemeMode;
         StorageService.savePhoneUiScale(StorageService.defaultPhoneUiScale);
+        if (AppPlatform.isMobile) AppZoom.factor.value = StorageService.defaultPhoneUiScale;
       } else if (_activeTab == 1) {
         _font = SystemFonts.defaultFont;
         _fontSize = 48.0;
@@ -437,12 +456,14 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
         _autoSkip = false;
         _showSkipButton = true;
         _listenSkips = true;
+        _listenMobile = true;
         _themeSongs = true;
         _playerOrientation = PlayerOrientation.landscape;
       } else if (_activeTab == 3) {
         widget.controller.changeHwdec(AppPlatform.defaultHwdec);
       } else if (_activeTab == 4) {
         _pitchCorrection = true;
+        _deband = 'medium';
         _defaultAudioLang = 'auto';
         _audioLangPriorities = ['ja', 'uk', 'en'];
       } else if (_activeTab == 7) {
@@ -450,6 +471,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
         _a4kMode = Anime4kMode.a;
         _a4kQuality = Anime4kQuality.fast;
         _a4kSkipHeight = 0;
+        _a4kDedup = true;
       } else if (_activeTab == 8) {
         _keyScheme = KeyScheme.standard;
       }
@@ -490,10 +512,12 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
       _autoSkip = _initialAutoSkip;
       _showSkipButton = _initialShowSkipButton;
       _listenSkips = _initialListenSkips;
+      _listenMobile = _initialListenMobile;
       _themeSongs = _initialThemeSongs;
       _playerOrientation = _initialPlayerOrientation;
 
       _pitchCorrection = _initialPitchCorrection;
+      _deband = _initialDeband;
       _defaultAudioLang = _initialDefaultAudioLang;
       _audioLangPriorities = List<String>.from(_initialAudioLangPriorities);
 
@@ -501,6 +525,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
       _a4kMode = _initialA4kMode;
       _a4kQuality = _initialA4kQuality;
       _a4kSkipHeight = _initialA4kSkipHeight;
+      _a4kDedup = _initialA4kDedup;
       _keyScheme = _initialKeyScheme;
     });
     _applySubtitles();
@@ -532,18 +557,18 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
     StorageService.saveAutoSkipChapters(_autoSkip);
     StorageService.saveShowSkipButton(_showSkipButton);
     StorageService.saveListenForSkips(_listenSkips);
+    StorageService.saveListenOnMobile(_listenMobile);
     StorageService.saveShowThemeSongs(_themeSongs);
     StorageService.savePlayerOrientation(_playerOrientation.id);
 
     StorageService.savePitchCorrection(_pitchCorrection);
+    StorageService.saveDeband(_deband);
     StorageService.saveDefaultAudioLang(_defaultAudioLang);
     StorageService.saveAudioLangPriorities(_audioLangPriorities);
 
     await MpvConfig.applySubtitleStyles(widget.controller.player);
-    final dynamic platform = widget.controller.player.platform;
-    if (platform != null) {
-      await platform.setProperty('audio-pitch-correction', _pitchCorrection ? 'yes' : 'no');
-    }
+    MpvProps.set(widget.controller.player, 'audio-pitch-correction', _pitchCorrection ? 'yes' : 'no');
+    if (_deband != _initialDeband) await MpvConfig.applyDeband(widget.controller.player, _deband);
 
     widget.controller.setKeyScheme(_keyScheme);
     await widget.controller.anime4k.configure(
@@ -551,6 +576,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
       mode: _a4kMode,
       quality: _a4kQuality,
       skipHeight: _a4kSkipHeight,
+      dedup: _a4kDedup,
     );
 
     await StorageService.flush();
@@ -753,8 +779,8 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    // Phone: the user's scale ("Вигляд" → "Масштаб налаштувань") instead of the old fixed enlargement
-    final scale = AppPlatform.isMobile ? StorageService.getPhoneUiScale() : widget.scale;
+    // Phone: sizes in dp, without the old fixed enlargement; the person's «Масштаб інтерфейсу» zooms the whole app (AppZoom)
+    final scale = AppPlatform.isMobile ? 1.0 : widget.scale;
     final mq = MediaQuery.of(context);
     // Phone: a start screen with sections, then a section with the tab strip; PC window: the tab strip right away
     final bool phone = AppPlatform.isMobile;
@@ -769,8 +795,8 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
       borderRadius: uiTheme.borderRadius(8 * scale),
       splashColor: Colors.transparent,
       highlightColor: uiTheme.touchHighlight,
-      hoverColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.04) : Colors.white.withValues(alpha: 0.05),
-      child: AppAnimatedContainer(
+      hoverColor: Colors.transparent,
+      child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: AppAnimatedContainer(
         duration: AppAnim.medium,
         curve: AppAnim.easeOut,
         constraints: BoxConstraints(minHeight: phone ? AppPlatform.touchTarget : 0),
@@ -806,7 +832,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
             ),
           ],
         ),
-      ),
+      )),
     );
 
     final Widget titleRow = Padding(
@@ -1316,8 +1342,8 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                   SettingsSliderRow(
                     scale: scale,
                     icon: Symbols.zoom_in_rounded,
-                    title: 'Масштаб налаштувань',
-                    subtitle: 'Розмір тексту й рядків на цьому пристрої',
+                    title: 'Масштаб інтерфейсу',
+                    subtitle: 'Розмір усього застосунку на цьому пристрої',
                     valueLabel: '${((_scaleDraft ?? StorageService.getPhoneUiScale()) * 100).round()} %',
                     value: _scaleDraft ?? StorageService.getPhoneUiScale(),
                     min: 0.8,
@@ -1325,7 +1351,9 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                     divisions: 7,
                     onChanged: (v) => setState(() => _scaleDraft = v),
                     onChangeEnd: (v) => setState(() {
-                      StorageService.savePhoneUiScale((v * 20).round() / 20);
+                      final k = (v * 20).round() / 20;
+                      StorageService.savePhoneUiScale(k);
+                      AppZoom.factor.value = k;
                       _scaleDraft = null;
                     }),
                   ),
@@ -1352,12 +1380,15 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                           uiTheme.setAccentHex(hex);
                           setState(() {});
                         },
-                        child: Container(
+                        child: AppHover(
+                          overlay: false,
+                          cursor: SystemMouseCursors.click,
+                          child: Container(
                           width: 38 * scale,
                           height: 38 * scale,
                           margin: EdgeInsets.only(right: 4 * scale),
                           alignment: Alignment.center,
-                          child: AppAnimatedContainer(
+                          child: Builder(builder: (context) => AppAnimatedContainer(
                             duration: AppAnim.fast,
                             curve: AppAnim.easeOut,
                             width: 30 * scale,
@@ -1366,12 +1397,13 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                               color: col,
                               borderRadius: swatchRadius,
                               border: Border.all(
-                                color: isCur ? (uiTheme.isLight ? Colors.black : Colors.white) : uiTheme.borderSubtle,
-                                width: isCur ? 2.5 : 1.0,
+                                color: isCur || AppHover.of(context) ? (uiTheme.isLight ? Colors.black : Colors.white) : uiTheme.borderSubtle,
+                                width: isCur ? 2.5 : (AppHover.of(context) ? 1.5 : 1.0),
                               ),
                             ),
                             child: isCur ? Icon(Symbols.check_rounded, color: Colors.black, size: 17 * scale) : null,
-                          ),
+                          )),
+                        ),
                         ),
                       );
                     }).toList(),
@@ -1508,11 +1540,20 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                 SettingsToggleRow(
                   scale: scale,
                   icon: Symbols.graphic_eq_rounded,
-                  title: 'Шукати опенінґ за звуком',
-                  subtitle: 'Коли сайт не дав таймкодів: порівнює початок двох серій (через Wi‑Fi чи із завантажених)',
+                  title: 'Опенінґ і ендінґ за звуком',
+                  subtitle: 'Коли таймкодів немає: порівнює початок і кінець двох серій озвучки',
                   value: _listenSkips,
                   onChanged: (v) => setState(() => _listenSkips = v),
                 ),
+                if (_listenSkips)
+                  SettingsToggleRow(
+                    scale: scale,
+                    icon: Symbols.signal_cellular_alt_rounded,
+                    title: 'Також через мобільний інтернет',
+                    subtitle: 'У середньому до 40 МБ на серію, коли плеєр уже має відео наперед; вимкнено — лише Wi‑Fi і завантажені',
+                    value: _listenMobile,
+                    onChanged: (v) => setState(() => _listenMobile = v),
+                  ),
                 SettingsToggleRow(
                   scale: scale,
                   icon: Symbols.album_rounded,
@@ -1546,6 +1587,21 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                     await widget.controller.changeHwdec(newHwdec);
                     setState(() {});
                   },
+                ),
+              ],
+            ),
+            SettingsGroup(
+              scale: scale,
+              label: 'Картинка',
+              rows: [
+                SettingsChoiceRow<String>(
+                  scale: scale,
+                  icon: Symbols.gradient_rounded,
+                  title: 'Дебендинґ',
+                  subtitle: 'Згладжує сходинки в градієнтах і квадратики стиснення в пласких і темних місцях (до Anime4K)',
+                  options: MpvConfig.debandLevels,
+                  value: MpvConfig.debandLevels.any((o) => o.$1 == _deband) ? _deband : 'medium',
+                  onChanged: (v) => setState(() => _deband = v),
                 ),
               ],
             ),
@@ -1963,6 +2019,14 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                     value: _skipHeights.any((o) => o.$1 == _a4kSkipHeight) ? _a4kSkipHeight : 0,
                     onChanged: (v) => setState(() => _a4kSkipHeight = v),
                   ),
+                  SettingsToggleRow(
+                    scale: scale,
+                    icon: Symbols.burst_mode_rounded,
+                    title: 'Пропускати повтори кадрів',
+                    subtitle: 'Аніме малюють 8–12 кадрів на секунду, а кодують 24: повтори не обробляються, тож менше навантаження й нагріву',
+                    value: _a4kDedup,
+                    onChanged: (v) => setState(() => _a4kDedup = v),
+                  ),
                 ],
               ),
             ],
@@ -2012,7 +2076,13 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
       scale: scale,
       icon: hasError ? Symbols.error_rounded : Symbols.auto_awesome_rounded,
       label: 'Зараз у плеєрі',
-      value: hasError ? error : (height > 0 ? '${a4k.summary} · відео ${height}p' : a4k.summary),
+      value: hasError
+          ? error
+          : [
+              a4k.summary,
+              if (height > 0) 'відео ${height}p',
+              if (a4k.dedupOn) 'повтори кадрів відкидаються' else if (a4k.dedup && a4k.dedupMissing) 'фільтра повторів у цій збірці немає',
+            ].join(' · '),
       isWarning: hasError,
     );
   }
@@ -2099,17 +2169,11 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
       decoration: BoxDecoration(
         borderRadius: uiTheme.borderRadius(12 * scale),
         border: Border.all(color: uiTheme.borderSubtle),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF1E3C72), Color(0xFF2A5298), Color(0xFFE65C00), Color(0xFFF9D423)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+        color: const Color(0xFF7896C8), // the landscape's sky while the picture loads
+        image: kSubtitleSampleBackdrop,
       ),
       child: Stack(
         children: [
-          Positioned.fill(
-            child: Container(color: Colors.black.withValues(alpha: 0.35)),
-          ),
           Align(
             alignment: Alignment.bottomCenter,
             child: Padding(

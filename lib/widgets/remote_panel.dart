@@ -25,6 +25,7 @@ import 'line_icons.dart';
 import 'player_kit.dart';
 import 'settings_drawer.dart' show SettingsDrawer;
 import 'watch_callout.dart';
+import 'app_hover.dart';
 
 enum _Page { main, voices, quality, player, episode }
 
@@ -85,6 +86,9 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
   final ScrollController _scroll = AppSmoothScrollController();
   final GlobalKey _currentKey = GlobalKey();
   final GlobalKey _topKey = GlobalKey();
+
+  /// The ranges of a long series, pinned at the top of the list while it scrolls
+  final GlobalKey _stripKey = GlobalKey();
   _Page _page = _Page.main;
 
   /// The chosen range of a long series (null: the one with the current episode)
@@ -175,18 +179,34 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
         if (ctx != null) Scrollable.ensureVisible(ctx, alignment: 0.4, duration: duration, curve: AppAnim.easeOut);
         return;
       }
-      // Rows not in view are not built: the current one's place is counted (above it: the dub, the caption, the ranges)
+      // Rows not in view are not built: the current one's place is counted (above it: the caption, the ranges). The
+      // ranges stay pinned over the rows, so the row goes to 40 % of the part under them
       final k = _d.index - _from;
       if (!_scroll.hasClients || k < 0 || k >= _to - _from) return;
-      final top = (_topKey.currentContext?.findRenderObject() as RenderBox?)?.size.height ?? 0;
+      double height(GlobalKey key) => (key.currentContext?.findRenderObject() as RenderBox?)?.size.height ?? 0;
+      final strip = height(_stripKey);
       final pos = _scroll.position;
-      final target = (top + k * _extent + _extent / 2 - pos.viewportDimension * 0.4).clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
+      final target = (height(_topKey) + k * _extent + _extent / 2 - (pos.viewportDimension - strip) * 0.4)
+          .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+          .toDouble();
       if (first) {
         pos.jumpTo(target);
       } else {
         unawaited(_scroll.animateTo(target, duration: duration, curve: AppAnim.easeOut));
       }
     });
+  }
+
+  /// Another range from the pinned strip: its first episodes come into view right under the strip (the list may be
+  /// far down the old range); the current episode's range shows the current episode, as on opening
+  void _pickRange(int r, {required bool current}) {
+    if (!current && _scroll.hasClients) {
+      // In the same frame as the new rows: the caption's height is the same in every range
+      final top = (_topKey.currentContext?.findRenderObject() as RenderBox?)?.size.height ?? 0;
+      if (_scroll.position.pixels > top) _scroll.jumpTo(top);
+    }
+    setState(() => _range = r);
+    if (current) _revealCurrent(first: true);
   }
 
   void _open(_Page p) => setState(() => _page = p);
@@ -274,10 +294,11 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
           radius: size * 0.55,
           highlightColor: uiTheme.hoverOverlay,
           splashColor: uiTheme.hoverOverlay,
-          child: SizedBox.square(
+          hoverColor: Colors.transparent,
+          child: AppHover(circle: true, child: SizedBox.square(
             dimension: size,
             child: Center(child: LineIconView(icon, size: (widget.sheet ? 22 : 19 * _s) * (icon == LineIcon.close ? 0.95 : 1), color: uiTheme.textSecondary)),
-          ),
+          )),
         ),
       ),
     );
@@ -307,11 +328,107 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
         ),
       );
 
-  /// A grey caption over a group ("Серії", "Озвучення · 8")
-  Widget _caption(String text, {double top = 12}) => Padding(
+  /// A grey caption over a group ("Серії", "Озвучення · 8"); [trailing] — a lighter note at its right end
+  Widget _caption(String text, {double top = 12, String? trailing}) => Padding(
         padding: EdgeInsets.fromLTRB(_pad, top * _s, _pad, 8 * _s),
-        child: Text(text, style: playerText(13 * _s, color: AppTones.caption, weight: FontWeight.w700)),
+        child: Row(
+          children: [
+            Text(text, style: playerText(13 * _s, color: AppTones.caption, weight: FontWeight.w700)),
+            if (trailing != null) ...[
+              SizedBox(width: 12 * _s),
+              Expanded(
+                child: Text(trailing, textAlign: TextAlign.end, maxLines: 1, overflow: TextOverflow.ellipsis, style: playerText(12.5 * _s, color: AppTones.rowSub)),
+              ),
+            ],
+          ],
+        ),
       );
+
+  /// The dub, the quality and the player as small plates in one line under the header; each opens its page
+  Widget _pickerBar() {
+    final d = _d;
+    final g = d.group;
+    final groups = d.title?.groups ?? const <WatchGroup>[];
+    final res = d.stream;
+    final qualities = res?.qualities ?? const <Video>[];
+    final hosters = res?.hosters ?? const <String>[];
+    final warn = g != null && episodeCheckWarns(d.checkOf(g));
+    final chips = <Widget>[
+      if (g != null)
+        _chip(
+          key: const ValueKey('watch-variant'),
+          icon: warn ? LineIcon.warning : (g.isSub ? LineIcon.subtitles : LineIcon.mic),
+          iconColor: warn ? watchWarnColor() : null,
+          label: g.teamLabel,
+          onTap: groups.length > 1 ? () => _open(_Page.voices) : null,
+        ),
+      if (qualities.length > 1 && d.video != null)
+        _chip(key: const ValueKey('watch-quality'), icon: LineIcon.hd, label: SettingsDrawer.qualityLabel(d.video!), onTap: () => _open(_Page.quality)),
+      if (hosters.isNotEmpty)
+        _chip(key: const ValueKey('watch-player'), icon: LineIcon.monitor, label: res!.hoster, onTap: hosters.length > 1 ? () => _open(_Page.player) : null),
+    ];
+    if (chips.isEmpty) return const SizedBox.shrink();
+    // On a phone each plate catches a 48 dp finger around itself: the bar's own padding is that much less
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: widget.sheet ? EdgeInsets.fromLTRB(_pad, 0, _pad, 0) : EdgeInsets.fromLTRB(_pad, 2 * _s, _pad, 6 * _s),
+      child: Row(
+        children: [
+          for (final (i, c) in chips.indexed) ...[if (i > 0) SizedBox(width: 8 * _s), c],
+        ],
+      ),
+    );
+  }
+
+  /// A soft plate with an icon, a value and a little arrow down when it opens a choice. On a phone the plate is 34 dp
+  /// tall in a 48 dp touch area
+  Widget _chip({Key? key, required LineIcon icon, Color? iconColor, required String label, VoidCallback? onTap}) {
+    final touch = widget.sheet;
+    final s = touch ? 1.0 : _s;
+    final shape = RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(12 * s));
+    final fg = AppTones.plateText;
+    final plate = Material(
+      key: touch ? null : key,
+      color: AppTones.plate,
+      shape: shape,
+      child: InkWell(
+        customBorder: shape,
+        splashColor: Colors.transparent,
+        highlightColor: uiTheme.touchHighlight,
+        hoverColor: Colors.transparent,
+        onTap: onTap,
+        child: AppHover(shape: shape, child: Container(
+          height: (touch ? 34 : 30) * s,
+          constraints: BoxConstraints(maxWidth: 180 * s),
+          padding: EdgeInsets.fromLTRB(10 * s, 0, (onTap == null ? 12 : 8) * s, 0),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LineIconView(icon, size: 15.5 * s, color: iconColor ?? fg),
+              SizedBox(width: 6 * s),
+              Flexible(
+                child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: playerText(13 * s, color: uiTheme.textPrimary, weight: FontWeight.w700)),
+              ),
+              if (onTap != null) ...[SizedBox(width: 3 * s), LineIconView(LineIcon.chevronDown, size: 13 * s, color: AppTones.rowSub)],
+            ],
+          ),
+        )),
+      ),
+    );
+    return Semantics(
+      button: onTap != null,
+      label: label,
+      excludeSemantics: true,
+      child: !touch
+          ? plate
+          : GestureDetector(
+              key: key,
+              behavior: HitTestBehavior.translucent,
+              onTap: onTap,
+              child: SizedBox(height: 48, child: Center(child: plate)),
+            ),
+    );
+  }
 
   /// A grey hint over a page's list
   Widget _hint(String text) => Padding(
@@ -328,10 +445,6 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
       return AppEmptyState(scale: _s, icon: Symbols.video_library_rounded, text: 'Серій немає');
     }
     final g = d.group;
-    final groups = d.title?.groups ?? const <WatchGroup>[];
-    final res = d.stream;
-    final qualities = res?.qualities ?? const <Video>[];
-    final hosters = res?.hosters ?? const <String>[];
     final total = s.entries.length;
     const size = RemotePanelBody.episodeRange;
     final ranges = (total + size - 1) ~/ size;
@@ -340,18 +453,25 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
     final to = ranges > 1 ? math.min(total, from + size) : total;
     String label(int i) => episodeLabel(s.entries[i].episode, i);
     final rows = _rowsOf(s, from, to);
+    // A long series' ranges stay at the top of the list once it scrolls (the caption above them scrolls away): another
+    // range is a tap away from any episode, not a scroll back up. Opaque, for the episodes pass under them
     final strip = ranges < 2
         ? null
-        : Padding(
-            padding: EdgeInsets.fromLTRB(_pad, 0, _pad, 10 * _s),
-            child: AppRangeStrip(
-              scale: _s,
-              labels: [for (int r = 0; r < ranges; r++) '${label(r * size)}–${label(math.min(total, (r + 1) * size) - 1)}'],
-              selected: range,
-              onSelect: (r) => setState(() => _range = r),
+        : PinnedHeaderSliver(
+            child: ColoredBox(
+              key: _stripKey,
+              color: uiTheme.bgSurface,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(_pad, 0, _pad, 10 * _s),
+                child: AppRangeStrip(
+                  scale: _s,
+                  labels: [for (int r = 0; r < ranges; r++) '${label(r * size)}–${label(math.min(total, (r + 1) * size) - 1)}'],
+                  selected: range,
+                  onSelect: (r) => _pickRange(r, current: r == d.index ~/ size),
+                ),
+              ),
             ),
           );
-    final plates = _rows == _Rows.plates;
     final list = ScrollConfiguration(
       behavior: const AppScrollBehavior().copyWith(scrollbars: false),
       child: CustomScrollView(
@@ -363,53 +483,28 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.lead != null) widget.lead!,
-                if (g != null) _variantRow(g, canPick: groups.length > 1),
-                _caption('Серії'),
-                // Over the rows the ranges belong to the top (the current row's place is counted under it); the plates
-                // keep them in their own block
-                if (strip != null && !plates) strip,
+                // What the dub has (its plate is pinned over the list): beside the caption
+                _caption('Серії', trailing: g == null ? null : [_episodesOf(g), if (g.updatedAt != null) _updated(g.updatedAt!)].join(' · ')),
               ],
             ),
           ),
-          KeyedSubtree(key: const ValueKey('watch-episodes'), child: _episodes(s, rows, strip: plates ? strip : null)),
+          if (strip != null) strip,
+          KeyedSubtree(key: const ValueKey('watch-episodes'), child: _episodes(s, rows)),
           SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(height: 10 * _s),
-                if (qualities.length > 1)
-                  PlayerMenuRow(
-                    key: const ValueKey('watch-quality'),
-                    scale: _s,
-                    sheet: widget.sheet,
-                    icon: LineIcon.hd,
-                    title: 'Якість',
-                    value: d.video == null ? null : SettingsDrawer.qualityLabel(d.video!),
-                    onTap: () => _open(_Page.quality),
-                  ),
-                if (hosters.isNotEmpty)
-                  PlayerMenuRow(
-                    key: const ValueKey('watch-player'),
-                    scale: _s,
-                    sheet: widget.sheet,
-                    icon: LineIcon.monitor,
-                    title: 'Плеєр',
-                    value: res!.hoster,
-                    chevron: hosters.length > 1,
-                    dimWhenOff: false,
-                    onTap: hosters.length > 1 ? () => _open(_Page.player) : null,
-                  ),
-                SizedBox(height: 12 * _s),
+                SizedBox(height: 22 * _s),
               ],
             ),
           ),
         ],
       ),
     );
-    if (!widget.sheet) return list;
+    if (!widget.sheet) return _withPickers(list);
     // On a phone held upright the details are a card over the dimmed list (a tap on the list closes it)
     final detail = _asCard ? _detail : null;
-    return Stack(
+    return _withPickers(Stack(
       children: [
         list,
         Positioned.fill(
@@ -443,8 +538,11 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
           ),
         ),
       ],
-    );
+    ));
   }
+
+  /// The main page's list with the plates of the dub, the quality and the player pinned over it
+  Widget _withPickers(Widget list) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_pickerBar(), Expanded(child: list)]);
 
   /// "оновлено 02.11" (the year only when it is not this one)
   static String _updated(DateTime d) {
@@ -471,22 +569,6 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
   }
 
   /// The dub (or subtitles) as the panel's first row: the team, which episodes, when updated; a tap opens the choice
-  Widget _variantRow(WatchGroup g, {required bool canPick}) {
-    final warn = episodeCheckWarns(_d.checkOf(g));
-    return PlayerMenuRow(
-      key: const ValueKey('watch-variant'),
-      scale: _s,
-      sheet: widget.sheet,
-      icon: warn ? LineIcon.warning : (g.isSub ? LineIcon.subtitles : LineIcon.mic),
-      iconColor: warn ? watchWarnColor() : null,
-      title: g.teamLabel,
-      sub: [_episodesOf(g), if (g.updatedAt != null) _updated(g.updatedAt!)].join(' · '),
-      chevron: canPick,
-      dimWhenOff: false,
-      onTap: canPick ? () => _open(_Page.voices) : null,
-    );
-  }
-
   /// The guide of MyAnimeList's numbers [lo]–[hi]: what is known at once, else asked for (the rows change when it
   /// comes, and the current episode is brought into view again)
   EpisodeGuide? _guideOf(String animeKey, int lo, int hi) {
@@ -565,9 +647,9 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
 
   /// The episodes of the range: rows (a long series builds only those in view) or, without titles, plates in
   /// [RemotePanelBody.columns] columns
-  Widget _episodes(RemoteSession s, List<_Episode> rows, {Widget? strip}) {
+  Widget _episodes(RemoteSession s, List<_Episode> rows) {
     final d = _d;
-    final seen = d.store.watched(s.animeKey);
+    final seen = d.watchedKeys(); // the app's marks and the Hikka list's
     final cur = d.index;
     final downloads = DownloadManager.instance.byEpKey(s.animeKey, d.groupId);
     String label(int i) => episodeLabel(s.entries[i].episode, i);
@@ -577,7 +659,6 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (strip != null) strip,
             Padding(
               padding: EdgeInsets.symmetric(horizontal: _pad),
               child: LayoutBuilder(
@@ -794,11 +875,11 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: () => widget.onEpisodeSelected(i),
           onLongPress: () => _openDetail(r, label),
           onSecondaryTap: () => _openDetail(r, label),
-          child: Stack(
+          child: AppHover(shape: shape, child: Stack(
             fit: StackFit.expand,
             children: [
               Padding(
@@ -819,13 +900,13 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
                   child: _Live(
                     driver: _d,
                     builder: (p, dur) => ClipRRect(
-                      borderRadius: BorderRadius.circular(2 * s),
+                      borderRadius: uiTheme.borderRadius(2 * s),
                       child: LinearProgressIndicator(value: _part(p, dur), minHeight: 2.5 * s, color: uiTheme.accentColor, backgroundColor: Colors.white24),
                     ),
                   ),
                 ),
             ],
-          ),
+          )),
         ),
       ),
     );
@@ -857,7 +938,7 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
       bottom: 4 * s,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 5 * s, vertical: 1.5 * s),
-        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: BorderRadius.circular(4 * s)),
+        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.65), borderRadius: uiTheme.borderRadius(4 * s)),
         child: Text(
           text,
           style: playerText((start ? 11.5 : 10.5) * s, color: Colors.white, weight: start ? FontWeight.w700 : FontWeight.normal, features: const [FontFeature.tabularFigures()]),
@@ -934,10 +1015,7 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
     );
   }
 
-  bool _watched(int i) {
-    final s = _d.session;
-    return s != null && i < s.entries.length && _d.store.watched(s.animeKey).contains(s.entries[i].epKey);
-  }
+  bool _watched(int i) => _d.isWatched(i);
 
   /// The details as a page of a side panel: the still, the title and the other name, the date and length, what to do
   /// (watch it, mark it watched), the description
@@ -1143,11 +1221,11 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
         customBorder: shape,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
+        hoverColor: Colors.transparent,
         onTap: () => widget.onEpisodeSelected(i),
         onLongPress: toggle,
         onSecondaryTap: toggle,
-        child: SizedBox(
+        child: AppHover(shape: shape, child: SizedBox(
           height: math.max(36 * s, widget.sheet ? 40.0 : 0),
           child: Stack(
             children: [
@@ -1180,13 +1258,13 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
                     child: Container(
                       width: 14 * s,
                       height: 2 * s,
-                      decoration: BoxDecoration(color: uiTheme.accentColor, borderRadius: BorderRadius.circular(1 * s)),
+                      decoration: BoxDecoration(color: uiTheme.accentColor, borderRadius: uiTheme.borderRadius(1 * s)),
                     ),
                   ),
                 ),
             ],
           ),
-        ),
+        )),
       ),
     );
     return KeyedSubtree(

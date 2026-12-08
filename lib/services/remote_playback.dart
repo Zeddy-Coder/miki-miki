@@ -23,6 +23,9 @@ String _title(TimeStamp t) {
       return 'Ending';
     case ChapterType.recap:
       return 'Recap';
+    // Not "Prologue": the translation makes that «Вступ», which is not offered for skipping
+    case ChapterType.prologue:
+      return 'Заставка';
     case ChapterType.other:
       final n = t.name.trim();
       return n.isEmpty ? 'Part' : n;

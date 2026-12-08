@@ -159,13 +159,17 @@ class _HikkaCharacterPageState extends State<HikkaCharacterPage> {
         onOpen: (v) => _route.memo['synopsis'] = v,
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Опис', style: hikkaStyle(15 * scale, weight: FontWeight.bold)),
-        SizedBox(height: 6 * scale),
-        body,
-      ],
+    // A readable line on a wide window, as the title page's description
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: hikkaReadableWidth(scale)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Опис', style: hikkaStyle(15 * scale, weight: FontWeight.bold)),
+          SizedBox(height: 6 * scale),
+          body,
+        ],
+      ),
     );
   }
 

@@ -93,6 +93,24 @@ const double minSafeSkip = 15;
 /// A measured shift may lie this far outside what the lengths allow (containers measure lengths a bit differently)
 const double shiftSlack = 2.0;
 
+/// A TV opening runs about 90 s. An "opening" shorter than this at the very start of a full-length episode is most likely
+/// a cold open marked by mistake (Black Clover S2 1 on AniSkip: "op" 0:00–1:07 over the backstory prologue)
+const double minOpening = 75;
+
+/// Episodes at least this long (s) have full openings; 5–15-minute series may well have short ones
+const double fullEpisode = 18 * 60;
+
+/// "The very start" of the version for [minOpening]: a cold open begins with the episode
+const double openingAtStart = 5;
+
+/// Whether base time [t] is a doubtful opening (see [minOpening]): it becomes «Заставка» (`ChapterType.prologue`), a
+/// button without the opening's song, and listening checks the episode's start
+bool doubtfulOpening(AniSkipTime t) =>
+    (t.kind == SkipKind.op || t.kind == SkipKind.mixedOp) &&
+    t.episodeLength >= fullEpisode &&
+    t.start <= openingAtStart &&
+    t.length < minOpening;
+
 /// The kinds that mark one thing: an opening is `op`, else `mixed-op` (and so on)
 const List<List<SkipKind>> _kindGroups = [
   [SkipKind.recap],
@@ -226,9 +244,13 @@ SkipPlan? alignSkips(String key, List<AniSkipTime> all, double duration, {StartS
       placed = _place(versions, shifts, duration);
     }
     final isOp = primary.kind == SkipKind.op || primary.kind == SkipKind.mixedOp;
-    // Even an opening that could not be placed safely can be marked by hand against its likeliest version
-    if (isOp) opBase = primary.start;
+    final doubtful = doubtfulOpening(primary);
+    // Even an opening that could not be placed safely can be marked by hand against its likeliest version. Not a doubtful
+    // one: "the opening started here" at the real opening would move every time by the cold open's length
+    if (isOp && !doubtful) opBase = primary.start;
     if (placed == null) continue;
+    // A doubtful opening is offered as «Заставка»: a button only (never skipped by itself), and no opening's song over it
+    if (doubtful) placed = TimeStamp(placed.start, placed.end, 'Заставка', ChapterType.prologue, false);
     stamps.add(placed);
     if (isOp || used == null) {
       used = shift;
@@ -291,5 +313,5 @@ String basesOf(List<AniSkipTime> all, double duration) {
 
 /// A plan in a line: «Опенінґ 3:38–4:33 (безпечно), Ендінґ 21:10–22:40; зсув 0.0…22.0 с (length)»
 String describePlan(SkipPlan p) =>
-    '${[for (final s in p.stamps) '${s.name} ${_clock(s.start)}–${_clock(s.end)}${s.exact ? '' : ' (безпечно)'}'].join(', ')}'
+    '${[for (final s in p.stamps) '${s.name} ${_clock(s.start)}–${_clock(s.end)}${s.type == ChapterType.prologue ? ' (закороткий «опенінґ» бази)' : s.exact ? '' : ' (безпечно)'}'].join(', ')}'
     '${p.shift == null ? '' : '; зсув ${p.shift}'}';

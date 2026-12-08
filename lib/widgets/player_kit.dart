@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/ui_theme_service.dart';
 import 'app_tones.dart';
 import 'line_icons.dart';
+import 'app_hover.dart';
 
 /// The player chrome in the new style: line icons straight on the video, without plates (a soft circle shows only
 /// under the finger or cursor); the transport in translucent circles; pills for "1×" and "Серії". Always light on
@@ -30,6 +31,12 @@ class PlayerTones {
   /// The open menu's button, an engaged feature: the accent
   static Color get active => uiTheme.accentOnDark;
 }
+
+/// The plate of a round player control [size] across: a circle at the default rounding and above, a rounded square
+/// with less, a square at «Без» (the "Радіус заокруглення" setting, as everywhere else in the app)
+BoxDecoration playerRoundPlate(double size, Color color) => uiTheme.radiusMultiplier >= 1
+    ? BoxDecoration(shape: BoxShape.circle, color: color)
+    : BoxDecoration(borderRadius: BorderRadius.circular(uiTheme.roundRadius(size / 2)), color: color);
 
 /// The touch / hover feedback shared by the player's buttons: a light circle (or pill) under the finger or cursor
 class _Press extends StatefulWidget {
@@ -129,10 +136,7 @@ class PlayerIconButton extends StatelessWidget {
                 duration: const Duration(milliseconds: 120),
                 width: size * 0.84,
                 height: size * 0.84,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: pressed ? 0.18 : (hover ? 0.10 : 0)),
-                ),
+                decoration: playerRoundPlate(size * 0.84, Colors.white.withValues(alpha: pressed ? 0.18 : (hover ? 0.10 : 0))),
               ),
               glyph ?? LineIconView(icon, size: iconSize, color: color, stroke: stroke),
               if (badge)
@@ -181,9 +185,9 @@ class PlayerCircleButton extends StatelessWidget {
           width: size,
           height: size,
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Color.alphaBlend(
+          decoration: playerRoundPlate(
+            size,
+            Color.alphaBlend(
               Colors.white.withValues(alpha: pressed ? 0.16 : (hover ? 0.08 : 0)),
               big ? PlayerTones.circleBig : PlayerTones.circle,
             ),
@@ -277,7 +281,7 @@ class PlayerPill extends StatelessWidget {
             color: plain
                 ? Colors.white.withValues(alpha: pressed ? 0.16 : (hover ? 0.10 : 0))
                 : Color.alphaBlend(Colors.white.withValues(alpha: pressed ? 0.16 : (hover ? 0.08 : 0)), PlayerTones.pill),
-            borderRadius: BorderRadius.circular(height / 2),
+            borderRadius: BorderRadius.circular(uiTheme.roundRadius(height / 2)),
             border: Border.all(color: plain ? Colors.transparent : (active ? color.withValues(alpha: 0.7) : PlayerTones.pillLine)),
           ),
           child: Row(
@@ -412,8 +416,8 @@ class PlayerMenuRow extends StatelessWidget {
         onTap: onTap,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-        hoverColor: uiTheme.hoverOverlay,
-        child: content,
+        hoverColor: Colors.transparent,
+        child: AppHover(child: content),
       ),
     );
   }

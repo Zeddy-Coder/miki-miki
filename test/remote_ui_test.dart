@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/models/source_models.dart';
 import 'package:miki_miki/services/episode_check.dart';
 import 'package:miki_miki/services/episode_guide.dart';
+import 'package:miki_miki/services/hikka_api.dart';
+import 'package:miki_miki/services/hikka_auth.dart';
 import 'package:miki_miki/services/hikka_images.dart';
+import 'package:miki_miki/services/hikka_lists.dart';
 import 'package:miki_miki/services/remote_driver.dart';
 import 'package:miki_miki/services/remote_playback.dart';
 import 'package:miki_miki/services/ui_theme_service.dart';
@@ -19,6 +22,7 @@ import 'package:miki_miki/widgets/remote_panel.dart';
 import 'package:miki_miki/widgets/remote_status_overlay.dart';
 
 import 'support/fakes.dart';
+import 'support/hikka_account_fakes.dart';
 import 'support/remote_fakes.dart';
 
 const Size kDesktop = Size(1280, 720);
@@ -346,6 +350,47 @@ void main() {
       rig.driver.stop();
     });
 
+    testWidgets('серії, переглянуті за списком Hikka (на сайті чи іншому пристрої), теж із галочкою; зняття позначки знімає її й там', (tester) async {
+      setScreen(tester, kDesktop);
+      final server = FakeAccountApi();
+      var onHikka = 2;
+      server.routes['GET /watch/test'] = (r) => FakeAccountApi.ok({'reference': 'w', 'status': 'watching', 'episodes': onHikka, 'score': 0});
+      server.routes['PUT /watch/test'] = (r) {
+        final b = server.bodyOf(r);
+        onHikka = (b['episodes'] as num).toInt();
+        return FakeAccountApi.ok({'reference': 'w', 'status': b['status'], 'episodes': onHikka, 'score': 0});
+      };
+      final api = HikkaApi(sender: server.call, retryDelay: Duration.zero);
+      var data = <String, dynamic>{'token': 'tok', 'me': Map<String, dynamic>.of(kMe)};
+      final auth = HikkaAuth(api: api, load: () => data, save: (d) => data = Map<String, dynamic>.of(d), urlOpener: (_) async => true);
+      HikkaMyList.instance = HikkaMyList(auth: auth, api: api);
+      addTearDown(() => HikkaMyList.instance = HikkaMyList());
+      Finder check(int i) => find.descendant(of: find.byKey(ValueKey('ep-$i')), matching: lineIcon(LineIcon.check));
+
+      final rig = newRig();
+      await tester.pumpWidget(panelHost(rig));
+      await tester.runAsync(() async {
+        await rig.driver.start(rig.launch(epKey: '3'));
+        await Future<void>.delayed(const Duration(milliseconds: 30)); // the list entry comes
+      });
+      rig.started();
+      await settle(tester);
+      expect(check(0), findsOneWidget);
+      expect(check(1), findsOneWidget);
+      expect(check(2), findsNothing);
+      expect(rig.store.watched('hikka:test'), isEmpty, reason: 'позначки застосунку ті самі — галочки з Hikka');
+
+      await tester.runAsync(() async {
+        rig.driver.toggleWatched(1); // the same as holding plate 2
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      });
+      await settle(tester);
+      expect(onHikka, 1);
+      expect(check(1), findsNothing);
+      expect(check(0), findsOneWidget);
+      rig.driver.stop();
+    });
+
     testWidgets('довгий серіал: діапазони по 100, відкрито той, де поточна серія; решта плашок не будується', (tester) async {
       setScreen(tester, kDesktop);
       final rig = newRig(episodes: [for (var i = 1; i <= 300; i++) i]);
@@ -362,9 +407,13 @@ void main() {
       expect(plate('300'), findsNothing);
       expect(tester.getRect(plate('200')).bottom, lessThan(560), reason: 'поточна серія видна одразу');
 
-      // the strip is above the plates: scrolled away while the current episode is in view
-      await tester.ensureVisible(find.text('201–300'));
-      await settle(tester);
+      // The list scrolled to the current episode, the caption with it, but the ranges stay pinned at its top: another
+      // range is a tap away, not a scroll back up
+      final top = tester.getRect(find.byType(CustomScrollView)).top;
+      final strip = tester.getRect(find.byKey(const ValueKey('episode-ranges')));
+      expect(strip.top, moreOrLessEquals(top, epsilon: 1));
+      expect(tester.getRect(plate('200')).top, greaterThan(strip.bottom), reason: 'поточна не ховається під діапазонами');
+      expect(find.text('201–300').hitTestable(), findsOneWidget);
       await tester.tap(find.text('201–300'));
       await settle(tester);
       expect(plate('300'), findsOneWidget);
@@ -650,8 +699,12 @@ void main() {
         expect((r.top > 0, r.bottom < 560), (true, true), reason: 'поточна серія видна одразу');
         expect(find.text('Українська назва 101'), findsNothing, reason: 'далеко вгорі — не будується');
 
-        await tester.ensureVisible(find.text('201–300', skipOffstage: false));
-        await settle(tester);
+        // The ranges are pinned at the top of the scrolled list, the current row below them
+        final top = tester.getRect(find.byType(CustomScrollView)).top;
+        final strip = tester.getRect(find.byKey(const ValueKey('episode-ranges')));
+        expect(strip.top, moreOrLessEquals(top, epsilon: 1));
+        expect(r.top, greaterThan(strip.bottom), reason: 'поточна не ховається під діапазонами');
+        expect(find.text('201–300').hitTestable(), findsOneWidget);
         await tester.tap(find.text('201–300'));
         await tester.pump();
         expect(find.byKey(const ValueKey('ep-200')), findsOneWidget);
@@ -659,6 +712,12 @@ void main() {
         await settle(tester);
         expect(guide.asked.last, (201, 300));
         expect(find.text('Українська назва 201'), findsOneWidget);
+
+        // Back to the current episode's range: the current episode is in view again, under the ranges
+        await tester.tap(find.text('101–200'));
+        await settle(tester);
+        final back = tester.getRect(find.text('English title 200'));
+        expect((back.top > tester.getRect(find.byKey(const ValueKey('episode-ranges'))).bottom, back.bottom < 560), (true, true));
         rig.driver.stop();
       });
 
@@ -766,7 +825,8 @@ void main() {
         await settle(tester);
         await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
         await settle(tester);
-        double offset() => tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+        // The list's own scroll (the plates over it scroll sideways)
+        double offset() => tester.state<ScrollableState>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first).position.pixels;
         final before = offset();
         expect(before, greaterThan(0));
 

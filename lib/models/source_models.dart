@@ -154,7 +154,9 @@ class Track {
   const Track(this.url, this.lang);
 }
 
-enum ChapterType { opening, ending, recap, mixedOp, other }
+/// `prologue`: what a skip base marked as the opening but is too short for one at the very start of the episode — most
+/// likely a cold open (see `doubtfulOpening`): skippable as «Заставка», without the opening's song
+enum ChapterType { opening, ending, recap, mixedOp, other, prologue }
 
 /// Timestamp of an opening / ending etc. (seconds)
 class TimeStamp {

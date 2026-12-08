@@ -3,7 +3,7 @@
 /// - Per title + dub (`animeKey|groupId`): observations of the start shift — the seconds inserted before the episode —
 ///   each with where it came from (`site`: the site's own times compared with AniSkip's; `audio`: the opening found by
 ///   listening), a correction by hand, the dub's own intro found by listening, and per episode the opening found by
-///   listening (exact times for that very video).
+///   listening (exact times for that very video), and its ending found the same way.
 /// - Per team (by name): its observations from every title — a hint for titles not met yet (it picks AniSkip's
 ///   version, but never makes times exact by itself: one title may carry a Uniplex logo, another not).
 library;
@@ -22,14 +22,21 @@ class EpisodeListen {
   /// The dub's own intro at the very start (0…[intro]), the same in every episode
   final double? intro;
 
-  const EpisodeListen({this.opStart, this.opEnd, this.intro});
+  /// The ending (heard in the last minutes)
+  final double? edStart;
+  final double? edEnd;
+
+  const EpisodeListen({this.opStart, this.opEnd, this.intro, this.edStart, this.edEnd});
 
   bool get hasOp => opStart != null && opEnd != null && opEnd! > opStart!;
+  bool get hasEd => edStart != null && edEnd != null && edEnd! > edStart!;
 
   Map<String, Object> toJson() => {
         if (opStart != null) 'os': opStart!,
         if (opEnd != null) 'oe': opEnd!,
         if (intro != null) 'in': intro!,
+        if (edStart != null) 'es': edStart!,
+        if (edEnd != null) 'ee': edEnd!,
       };
 
   static EpisodeListen? fromJson(Object? raw) {
@@ -38,6 +45,8 @@ class EpisodeListen {
       opStart: (raw['os'] as num?)?.toDouble(),
       opEnd: (raw['oe'] as num?)?.toDouble(),
       intro: (raw['in'] as num?)?.toDouble(),
+      edStart: (raw['es'] as num?)?.toDouble(),
+      edEnd: (raw['ee'] as num?)?.toDouble(),
     );
   }
 }
@@ -169,10 +178,11 @@ class SkipProfiles extends ChangeNotifier {
   /// What listening found in episode [epKey]
   EpisodeListen? episode(String animeKey, WatchGroup g, String epKey) => EpisodeListen.fromJson((_dub(animeKey, g)['eps'] as Map?)?[epKey]);
 
+  /// Adds what [e] found to what was found in the episode before (the start and the end are heard apart)
   void saveEpisode(String animeKey, WatchGroup g, String epKey, EpisodeListen e) {
     final d = _dub(animeKey, g, create: true);
     final eps = Map<String, dynamic>.of((d['eps'] as Map?)?.cast<String, dynamic>() ?? const {});
-    eps[epKey] = e.toJson();
+    eps[epKey] = {...?(eps[epKey] as Map?)?.cast<String, Object>(), ...e.toJson()};
     d['eps'] = eps;
     _commit();
   }

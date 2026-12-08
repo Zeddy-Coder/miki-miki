@@ -14,6 +14,7 @@ import '../app_ui_kit.dart';
 import '../line_icons.dart';
 import '../settings_kit.dart' show kUiFontFallback;
 import 'hikka_common.dart';
+import '../app_hover.dart';
 
 /// Catalog filter panel. Works with a copy of the conditions; applied by the button at the bottom.
 class HikkaFilterSheet extends StatefulWidget {
@@ -157,9 +158,9 @@ class _HikkaFilterSheetState extends State<HikkaFilterSheet> {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: ConstrainedBox(
+          child: AppHover(shape: shape, child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: math.max(h, AppPlatform.isMobile ? 40.0 : 0.0)),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14 * _scale),
@@ -173,7 +174,7 @@ class _HikkaFilterSheetState extends State<HikkaFilterSheet> {
                 ],
               ),
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -216,12 +217,13 @@ class _HikkaFilterSheetState extends State<HikkaFilterSheet> {
       children: [
         SliderTheme(
           data: _sliderTheme(context),
+          // Whole steps by rounding, not `divisions`: a discrete RangeSlider eases each thumb toward every new step,
+          // and with a step at almost every finger move (a year here) the thumb trailed far behind the finger
           child: RangeSlider(
             min: min,
             max: max,
-            divisions: (max - min).round(),
             values: values,
-            onChanged: onChanged,
+            onChanged: (v) => onChanged(RangeValues(v.start.roundToDouble(), v.end.roundToDouble())),
           ),
         ),
         Padding(
@@ -337,10 +339,11 @@ class _HikkaFilterSheetState extends State<HikkaFilterSheet> {
                   child: InkResponse(
                     radius: 22 * scale,
                     onTap: widget.onClose,
-                    child: SizedBox.square(
+                    hoverColor: Colors.transparent,
+                    child: AppHover(circle: true, child: SizedBox.square(
                       dimension: math.max(44 * scale, AppPlatform.isMobile ? AppPlatform.touchTarget : 0.0),
                       child: Center(child: LineIconView(LineIcon.close, size: 20 * scale, color: uiTheme.textDarkMuted)),
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -368,7 +371,8 @@ class _HikkaFilterSheetState extends State<HikkaFilterSheet> {
                         borderRadius: uiTheme.borderRadius(6 * scale),
                         splashColor: Colors.transparent,
                         highlightColor: uiTheme.touchHighlight,
-                        child: Padding(
+                        hoverColor: Colors.transparent,
+                        child: AppHover(radius: uiTheme.borderRadius(6 * scale), child: Padding(
                           padding: EdgeInsets.symmetric(vertical: 6 * scale, horizontal: 2 * scale),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -384,7 +388,7 @@ class _HikkaFilterSheetState extends State<HikkaFilterSheet> {
                               ),
                             ],
                           ),
-                        ),
+                        )),
                       ),
                     ),
                     _pillRow([for (final o in widget.sortOptions) _pill(o.label, _f.sort == o.key, () => setState(() => _f = _f.copyWith(sort: o.key)))]),
@@ -469,9 +473,9 @@ class _ShowButton extends StatelessWidget {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: SizedBox(
+          child: AppHover(shape: shape, child: SizedBox(
             height: math.max(46 * scale, AppPlatform.isMobile ? AppPlatform.touchTarget : 0.0),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -488,7 +492,7 @@ class _ShowButton extends StatelessWidget {
                 ),
               ],
             ),
-          ),
+          )),
         ),
       ),
     );

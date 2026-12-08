@@ -10,7 +10,10 @@ import '../../services/quick_play.dart';
 import 'hikka_watch_dialogs.dart';
 import '../../services/ui_theme_service.dart';
 import '../../services/watch_store.dart';
+import '../app_animation_kit.dart' show AppAnim;
+import '../app_hover.dart';
 import '../app_tones.dart';
+import '../app_ui_kit.dart' show onAccent;
 import '../design_kit.dart' show appRectOf;
 import '../line_icons.dart';
 import 'hikka_cards.dart';
@@ -90,8 +93,10 @@ class _HikkaContinueCardState extends State<HikkaContinueCard> {
           onSecondaryTapDown: (d) => unawaited(_menu(at: d.globalPosition)),
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
-          child: Stack(
+          hoverColor: Colors.transparent,
+          child: AppHover(
+            radius: r,
+            child: Stack(
             children: [
               Padding(
                 padding: EdgeInsets.all(8 * scale),
@@ -121,15 +126,20 @@ class _HikkaContinueCardState extends State<HikkaContinueCard> {
                       ),
                     ),
                     SizedBox(width: 8 * scale),
-                    Container(
-                      width: 36 * scale,
-                      height: 36 * scale,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: AppTones.playCircle),
-                      alignment: Alignment.center,
-                      child: _busy
-                          ? SizedBox(width: 16 * scale, height: 16 * scale, child: CircularProgressIndicator(strokeWidth: 2, color: uiTheme.textPrimary))
-                          : LineIconView(LineIcon.play, size: 14 * scale, color: uiTheme.isLight ? uiTheme.textPrimary : const Color(0xFFEEEEEE)),
-                    ),
+                    Builder(builder: (context) {
+                      final hover = AppHover.of(context) && !_busy;
+                      final accent = uiTheme.accentColor;
+                      return AnimatedContainer(
+                        duration: AppAnim.fast,
+                        width: 36 * scale,
+                        height: 36 * scale,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: hover ? accent : AppTones.playCircle),
+                        alignment: Alignment.center,
+                        child: _busy
+                            ? SizedBox(width: 16 * scale, height: 16 * scale, child: CircularProgressIndicator(strokeWidth: 2, color: uiTheme.textPrimary))
+                            : LineIconView(LineIcon.play, size: 14 * scale, color: hover ? onAccent(accent) : (uiTheme.isLight ? uiTheme.textPrimary : const Color(0xFFEEEEEE))),
+                      );
+                    }),
                     SizedBox(width: 4 * scale),
                   ],
                 ),
@@ -137,6 +147,7 @@ class _HikkaContinueCardState extends State<HikkaContinueCard> {
               if (progress > 0)
                 Positioned(left: 0, right: 0, bottom: 0, child: HikkaProgressBar(value: progress, height: 3 * scale)),
             ],
+          ),
           ),
         ),
       ),

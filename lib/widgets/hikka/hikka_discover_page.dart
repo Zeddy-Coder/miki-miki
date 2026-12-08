@@ -182,6 +182,7 @@ class _HikkaDiscoverPageState extends State<HikkaDiscoverPage> {
     final order = HikkaDiscoverPage.order;
     return HikkaCollapsingHeader(
       resetOn: current,
+      maxWidth: HikkaLayout.maxContent(scale),
       header: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

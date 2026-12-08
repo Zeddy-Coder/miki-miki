@@ -785,7 +785,39 @@ void main() {
       await r.driver.onCompleted();
       await r.wait(40);
       expect(r.store.isWatched('hikka:test', '1'), isTrue);
-      expect(server.log, isEmpty);
+      // Reading the list entry (the panel's marks) is fine; nothing is written
+      expect(server.log.where((q) => q.method != 'GET'), isEmpty);
+    });
+
+    test('серії, переглянуті за списком Hikka (на сайті чи іншому пристрої), позначені й у черзі плеєра; '
+        'зняття такої позначки знижує лічильник на Hikka, черга стежить за списком', () async {
+      var onHikka = 2;
+      server.routes['GET /watch/test'] = (r) => FakeAccountApi.ok({'reference': 'w', 'status': 'watching', 'episodes': onHikka, 'score': 0});
+      server.routes['PUT /watch/test'] = (r) {
+        final b = server.bodyOf(r);
+        onHikka = (b['episodes'] as num).toInt();
+        return FakeAccountApi.ok({'reference': 'w', 'status': b['status'], 'episodes': onHikka, 'score': 0});
+      };
+      final r = Rig(episodes: [1, 2, 3, 4]);
+      var calls = 0;
+      r.driver.addListener(() => calls++);
+      await r.driver.start(r.launch());
+      r.started();
+      await r.wait(40);
+      // The entry was not known yet: the player asked for it itself
+      expect(server.of('GET', '/watch/test'), hasLength(1));
+      expect(r.driver.watchedKeys(), {'1', '2'});
+      expect([for (var i = 0; i < 4; i++) r.driver.isWatched(i)], [true, true, false, false]);
+      expect(r.store.watched('hikka:test'), isEmpty, reason: 'власні позначки застосунку не змінюються');
+
+      // Episode 2 is watched only by the list: holding it takes the mark off there
+      final before = calls;
+      r.driver.toggleWatched(1);
+      await r.wait(60);
+      expect(r.messages.last, 'Позначку знято');
+      expect(server.bodyOf(server.of('PUT', '/watch/test').last)['episodes'], 1);
+      expect(calls, greaterThan(before + 1), reason: 'список змінився — черга перемальовується');
+      expect([for (var i = 0; i < 4; i++) r.driver.isWatched(i)], [true, false, false, false]);
     });
 
     test('збій Hikka не заважає перегляду: серія позначена, наступна відкрита, помилки в плеєрі немає', () async {

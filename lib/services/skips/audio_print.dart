@@ -1,4 +1,5 @@
-/// Listening for the opening: an audio fingerprint of an episode's first minutes and the stretches two episodes share.
+/// Listening for the opening and the ending: an audio fingerprint of an episode's first (or last) minutes and the
+/// stretches two episodes share.
 /// Pure Dart (runs in an isolate).
 ///
 /// The fingerprint is the classic robust audio hash (Haitsma & Kalker): 33 bands between 300 and 2000 Hz, and for each
@@ -277,6 +278,50 @@ List<PrintRun> commonRuns(AudioPrint a, AudioPrint b, {double minSeconds = 2.0, 
   return out;
 }
 
+/// Stretches on one alignment (the same moment in both episodes, within [slack] s) split only by a short break of up to
+/// [maxGap] s — a voice over the song (a dub reading out the title), a sound effect — are one stretch: they are joined
+/// when the pieces match about as well as each other. A much worse piece beside a good one ([worse]: the share of
+/// differing bits) is other sound over the same music — the last scene's talk over the ending's first bars — and stays
+/// apart. Longest first, like [commonRuns]
+List<PrintRun> joinRuns(List<PrintRun> runs, {double maxGap = 5, double slack = 0.5, double worse = 0.06}) {
+  final out = [...runs];
+  bool fits(PrintRun x, PrintRun y) {
+    if (((x.aStart - x.bStart) - (y.aStart - y.bStart)).abs() > slack) return false;
+    final gap = math.max(x.aStart, y.aStart) - math.min(x.aEnd, y.aEnd);
+    return gap <= maxGap && (x.ber - y.ber).abs() <= worse;
+  }
+
+  // A join may bring a third piece within reach: again until nothing joins
+  var joined = true;
+  while (joined) {
+    joined = false;
+    for (var i = 0; i < out.length && !joined; i++) {
+      for (var j = i + 1; j < out.length && !joined; j++) {
+        if (!fits(out[i], out[j])) continue;
+        final (long, short) = out[i].length >= out[j].length ? (out[i], out[j]) : (out[j], out[i]);
+        final start = math.min(long.aStart, short.aStart);
+        final end = math.max(long.aEnd, short.aEnd);
+        // The longer piece's alignment; the share of differing bits weighed by the pieces' lengths (the break not counted)
+        final ber = (long.ber * long.length + short.ber * short.length) / (long.length + short.length);
+        out[i] = PrintRun(start, start - (long.aStart - long.bStart), end - start, ber);
+        out.removeAt(j);
+        joined = true;
+      }
+    }
+  }
+  out.sort((x, y) => y.length.compareTo(x.length));
+  return out;
+}
+
+/// The ending in the last minutes of two episodes ([runs]: [commonRuns] of them): the longest common stretch of 20–160 s,
+/// its pieces joined ([joinRuns]); null — none (the episodes end with different songs, or with none)
+PrintRun? listenEnding(List<PrintRun> runs) {
+  for (final r in joinRuns(runs)) {
+    if (r.length >= 20 && r.length <= 160) return r;
+  }
+  return null;
+}
+
 /// What two episodes' first minutes tell: the dub's own intro (common from the very start) and the opening in each
 class Listened {
   /// Seconds of the dub's intro at the start of both (null: none)
@@ -289,7 +334,8 @@ class Listened {
 /// Reads [runs] (from [commonRuns]). A stretch both episodes start with (within a second) is the dub's intro, the
 /// opening from the very start, or both: [opLength] (AniSkip's) tells which — about its length is the opening, longer
 /// is the intro and the opening right after it, much shorter is the intro alone; without it, up to 20 s is an intro.
-/// Otherwise the opening is the longest stretch of 20–160 s, the one nearest [opLength] when it is known
+/// Otherwise the opening is the longest stretch of 20–160 s (its pieces joined: [joinRuns]), the one nearest [opLength]
+/// when it is known
 Listened listenRuns(List<PrintRun> runs, {double? opLength}) {
   PrintRun? prefix;
   for (final r in runs) {
@@ -315,7 +361,10 @@ Listened listenRuns(List<PrintRun> runs, {double? opLength}) {
     }
   }
   if (opening == null) {
-    final candidates = [for (final r in runs) if (r != prefix && r.length >= 20 && r.length <= 160) r];
+    final candidates = [
+      for (final r in joinRuns([for (final r in runs) if (r != prefix) r]))
+        if (r.length >= 20 && r.length <= 160) r,
+    ];
     if (candidates.isNotEmpty) {
       final op = opLength;
       candidates.sort((x, y) => op == null ? y.length.compareTo(x.length) : (x.length - op).abs().compareTo((y.length - op).abs()));

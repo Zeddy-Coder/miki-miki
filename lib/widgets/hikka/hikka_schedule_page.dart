@@ -16,6 +16,7 @@ import 'hikka_common.dart';
 import 'hikka_my_list_bar.dart' show HikkaListMark;
 import 'hikka_page_kit.dart';
 import '../../utils/app_clock.dart';
+import '../app_hover.dart';
 
 /// The "Календар" tab: weekday tabs (Mon–Sun) with the selected day's episodes below. Opens on today;
 /// days flip by swipe. Episodes of the next seven days are shown; the rest of the schedule loads until it covers a week.
@@ -211,9 +212,13 @@ class _HikkaSchedulePageState extends State<HikkaSchedulePage> {
                 showTime: i == 0 || HikkaText.hhmm(entries[i - 1].time) != HikkaText.hhmm(e.time),
               );
             }
-            return Align(
-              alignment: Alignment.topLeft,
-              child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 780 * (AppPlatform.isMobile ? 1 : scale) + pad * 2), child: child),
+            // On the left of the page's column, under the day tabs
+            return HikkaColumn(
+              scale: scale,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 780 * (AppPlatform.isMobile ? 1 : scale) + pad * 2), child: child),
+              ),
             );
           },
         ),
@@ -254,7 +259,7 @@ class _HikkaSchedulePageState extends State<HikkaSchedulePage> {
     );
     // The day tabs are a part of the page's header (the nearest collapsing header above): they hide and show with it as one block.
     // Without such a header (the page on its own) it keeps its own.
-    if (slot == null) return HikkaCollapsingHeader(resetOn: _day, header: _tabs(pad), body: body);
+    if (slot == null) return HikkaCollapsingHeader(resetOn: _day, maxWidth: HikkaLayout.maxContent(scale), header: _tabs(pad), body: body);
     if (!visible) {
       release(); // another tab is open: its header must not carry our tabs
       return body;
@@ -299,9 +304,9 @@ class _DayPlate extends StatelessWidget {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: SizedBox(
+          child: AppHover(shape: shape, child: SizedBox(
             height: 52 * scale,
             child: Stack(
               alignment: Alignment.center,
@@ -326,7 +331,7 @@ class _DayPlate extends StatelessWidget {
                   ),
               ],
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -384,8 +389,8 @@ class _EpisodeTile extends StatelessWidget {
         onTap: () => HikkaNav.instance.openAnime(a.slug, seed: a),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Padding(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Padding(
           padding: EdgeInsets.fromLTRB(pad, 6 * scale, pad, 6 * scale),
           child: Row(
             children: [
@@ -419,7 +424,7 @@ class _EpisodeTile extends StatelessWidget {
               ],
             ],
           ),
-        ),
+        )),
       ),
     );
   }
@@ -469,22 +474,29 @@ class _ScheduleSkeleton extends StatelessWidget {
         );
     return SingleChildScrollView(
       physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(pad, 8 * scale + AppHeaderInset.of(context), pad, 0),
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 780 * (AppPlatform.isMobile ? 1 : scale)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              hikkaSkeletonBar(110 * scale, 14 * scale),
-              SizedBox(height: 12 * scale),
-              for (int i = 0; i < 4; i++) row(),
-              SizedBox(height: 10 * scale),
-              hikkaSkeletonBar(130 * scale, 14 * scale),
-              SizedBox(height: 12 * scale),
-              for (int i = 0; i < 3; i++) row(),
-            ],
+      padding: EdgeInsets.only(top: 8 * scale + AppHeaderInset.of(context)),
+      // On the left of the page's column, as the day tabs above it and the list it stands for
+      child: HikkaColumn(
+        scale: scale,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: pad),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 780 * (AppPlatform.isMobile ? 1 : scale)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  hikkaSkeletonBar(110 * scale, 14 * scale),
+                  SizedBox(height: 12 * scale),
+                  for (int i = 0; i < 4; i++) row(),
+                  SizedBox(height: 10 * scale),
+                  hikkaSkeletonBar(130 * scale, 14 * scale),
+                  SizedBox(height: 12 * scale),
+                  for (int i = 0; i < 3; i++) row(),
+                ],
+              ),
+            ),
           ),
         ),
       ),

@@ -148,6 +148,9 @@ class SongCard extends StatefulWidget {
   final ValueListenable<EpisodeSongs?> songs;
   final void Function(SongKind kind, GlobalKey key) onOpen;
 
+  /// A PC: the cursor came onto the card (`true`) or left it — the player keeps its panels meanwhile
+  final ValueChanged<bool>? onHover;
+
   /// How long the card stays at the start of the song without the controls
   static const Duration early = Duration(seconds: 8);
 
@@ -161,6 +164,7 @@ class SongCard extends StatefulWidget {
     required this.chapters,
     required this.songs,
     required this.onOpen,
+    this.onHover,
   });
 
   @override
@@ -195,8 +199,24 @@ class _SongCardState extends State<SongCard> {
 
   @override
   void dispose() {
+    if (_hovered) widget.onHover?.call(false);
     _state.dispose();
     super.dispose();
+  }
+
+  /// A PC: the cursor is on the card — it stays shown and in its place until the cursor leaves (before, the panels hid
+  /// under the cursor, the card went up or away, and clicking it took luck)
+  bool _hovered = false;
+  double? _heldTop;
+  double _top = 0;
+
+  void _setHovered(bool value) {
+    if (_hovered == value || !mounted) return;
+    setState(() {
+      _hovered = value;
+      _heldTop = value ? _top : null;
+    });
+    widget.onHover?.call(value);
   }
 
   @override
@@ -209,7 +229,9 @@ class _SongCardState extends State<SongCard> {
           final kind = state < 0 ? null : ChapterMath.songKindOf(_chapters[state ~/ 2]);
           final song = kind == null ? null : songs?.of(kind);
           final early = state >= 0 && state.isOdd;
-          final show = song != null && !widget.hidden && (early || widget.showControls) && StorageService.getShowThemeSongs();
+          final show = song != null && !widget.hidden && (early || widget.showControls || _hovered) && StorageService.getShowThemeSongs();
+          // The card went away under the cursor (the song ended, a menu opened): a removed region reports no exit
+          if (!show && _hovered) WidgetsBinding.instance.addPostFrameCallback((_) => _setHovered(false));
           return _layout(context, show ? (song, songs!.art[kind!]?.cover, kind) : null);
         },
       ),
@@ -222,7 +244,9 @@ class _SongCardState extends State<SongCard> {
     final touch = widget.touch;
     final s = touch ? 1.0 : widget.scale;
     final EdgeInsets safe = touch ? MediaQuery.paddingOf(context) : EdgeInsets.zero;
-    final double top = touch ? (widget.showControls ? 60.0 : 14.0) + safe.top : (widget.showControls ? 64.0 : 22.0) * s;
+    final double place = touch ? (widget.showControls ? 60.0 : 14.0) + safe.top : (widget.showControls ? 64.0 : 22.0) * s;
+    _top = place;
+    final double top = _hovered ? (_heldTop ?? place) : place;
     final double left = touch ? 18.0 + safe.left : 26.0 * s;
     final double shadeW = (touch ? 470.0 : 640.0 * s) + safe.left;
     final double shadeH = (touch ? 210.0 : 260.0 * s) + safe.top;
@@ -262,7 +286,17 @@ class _SongCardState extends State<SongCard> {
             left: left,
             child: now == null
                 ? const AppPresence(visible: false, child: SizedBox.shrink())
-                : AppPresence(visible: true, slide: const Offset(-0.06, 0), child: _card(now.$1, now.$2, now.$3)),
+                : AppPresence(
+                    visible: true,
+                    slide: const Offset(-0.06, 0),
+                    child: touch
+                        ? _card(now.$1, now.$2, now.$3)
+                        : MouseRegion(
+                            onEnter: (_) => _setHovered(true),
+                            onExit: (_) => _setHovered(false),
+                            child: _card(now.$1, now.$2, now.$3),
+                          ),
+                  ),
           ),
         ],
       ),

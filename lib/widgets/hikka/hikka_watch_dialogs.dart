@@ -10,6 +10,7 @@ import '../../utils/platform_info.dart';
 import '../app_animation_kit.dart';
 import '../app_ui_kit.dart';
 import 'hikka_common.dart';
+import '../app_hover.dart';
 
 /// Dialogs of the "Дивитись" block: a license warning and details about a dub team.
 class WatchDialogs {
@@ -181,8 +182,8 @@ class QuietAction extends StatelessWidget {
         borderRadius: uiTheme.borderRadius(8 * scale),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: ConstrainedBox(
+        hoverColor: Colors.transparent,
+        child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: AppPlatform.isMobile ? AppPlatform.touchTarget : 32 * scale),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 10 * scale, vertical: 6 * scale),
@@ -197,7 +198,7 @@ class QuietAction extends StatelessWidget {
               ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }

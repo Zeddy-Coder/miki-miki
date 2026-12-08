@@ -15,6 +15,7 @@ import 'hikka_common.dart';
 import 'hikka_community_cards.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_slate_view.dart';
+import '../app_hover.dart';
 
 /// Article page: category, title, author and date, counters and the full text with Hikka markup.
 class HikkaArticlePage extends StatefulWidget {
@@ -202,9 +203,9 @@ class _AnimeLink extends StatelessWidget {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: () => HikkaNav.instance.openAnime(a.slug, seed: a),
-          child: Padding(
+          child: AppHover(shape: shape, child: Padding(
             padding: EdgeInsets.all(10 * scale),
             child: Row(
               children: [
@@ -243,7 +244,7 @@ class _AnimeLink extends StatelessWidget {
                 LineIconView(LineIcon.chevronRight, size: 18 * scale, color: AppTones.chevron),
               ],
             ),
-          ),
+          )),
         ),
       ),
     );

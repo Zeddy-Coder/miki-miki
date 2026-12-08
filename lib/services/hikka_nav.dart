@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../models/hikka_models.dart';
 import 'app_log.dart';
@@ -99,6 +99,7 @@ class HikkaNav extends ChangeNotifier {
   void setMain(MainTab tab) {
     if (tab == _main && _stack.isEmpty) return;
     AppLog.i('навігація', 'вкладка «${tab.label}»');
+    releaseTyping();
     _main = tab;
     _catalogReturn = null;
     _stack.clear();
@@ -109,6 +110,7 @@ class HikkaNav extends ChangeNotifier {
   void setTab(HikkaTab tab) {
     if (_main == MainTab.discover && tab == _tab && _stack.isEmpty) return;
     AppLog.i('навігація', 'огляд: «${tab.label}»');
+    releaseTyping();
     _main = MainTab.discover;
     _tab = tab;
     _catalogReturn = null;
@@ -119,6 +121,8 @@ class HikkaNav extends ChangeNotifier {
   /// Catalog with ready conditions (the "Усі" button by a shelf on home, a genre on the anime page)
   void openCatalog(HikkaSearchFilters filters, {bool focusSearch = false}) {
     AppLog.i('навігація', 'відкрито каталог${focusSearch ? ' з пошуком' : ' з готовими умовами'}');
+    // The catalog's own search field takes the cursor after it is built, when asked to ([takeFocusSearch])
+    releaseTyping();
     // Where the catalog was opened from: "Back" returns there (to the title page, not to "Головна")
     if (!(_main == MainTab.discover && _tab == HikkaTab.anime && _stack.isEmpty)) {
       _catalogReturn = (_main, _tab, List.of(_stack));
@@ -152,10 +156,25 @@ class HikkaNav extends ChangeNotifier {
 
   bool get wantsSearchFocus => _focusSearch;
 
+  /// The page or tab changes: a text field still holding the cursor (the catalog's search) gives it up, so the phone's
+  /// keyboard goes away with the page it was typed on — it stayed up over a title opened from the search results — and
+  /// on a PC the keys do not go into a field out of sight. Other focus (the player's keys) stays where it is
+  static void releaseTyping() {
+    try {
+      final node = FocusManager.instance.primaryFocus;
+      final context = node?.context;
+      if (node == null || context == null || !context.mounted) return;
+      if (context.findAncestorStateOfType<EditableTextState>() != null) node.unfocus();
+    } catch (_) {
+      // No widgets binding (pure logic tests): no keyboard either
+    }
+  }
+
   void _push(HikkaRoute route) {
     final last = top;
     if (last != null && last.kind == route.kind && last.slug == route.slug) return; // double tap
     AppLog.i('навігація', 'відкрито ${route.kind.name}: ${route.slug} (глибина ${_stack.length + 1})');
+    releaseTyping();
     _stack.add(route);
     if (_stack.length > maxDepth) _stack.removeAt(0);
     notifyListeners();
@@ -297,12 +316,14 @@ class HikkaNav extends ChangeNotifier {
     if (_stack.isNotEmpty) {
       final closed = _stack.removeLast();
       AppLog.i('навігація', 'назад: закрито ${closed.kind.name} ${closed.slug}');
+      releaseTyping();
       notifyListeners();
       return true;
     }
     final back = _catalogReturn;
     if (back != null && _main == MainTab.discover && _tab == HikkaTab.anime) {
       AppLog.i('навігація', 'назад: повернення з каталогу');
+      releaseTyping();
       _catalogReturn = null;
       _main = back.$1;
       _tab = back.$2;
@@ -312,6 +333,7 @@ class HikkaNav extends ChangeNotifier {
     }
     if (_main != MainTab.home) {
       AppLog.i('навігація', 'назад: повернення на «Головну»');
+      releaseTyping();
       _main = MainTab.home;
       notifyListeners();
       return true;
@@ -329,5 +351,17 @@ class HikkaNav extends ChangeNotifier {
     _pendingFilters = null;
     _focusSearch = false;
     notifyListeners();
+  }
+}
+
+/// Whatever opens on top (a menu, a sheet, a dialog, a page) takes the cursor out of a text field underneath. The
+/// navigator otherwise hands the focus back to that field when the top closes, and the phone's keyboard jumps up over
+/// a search the person had already left: a keyboard hidden with "Back" leaves the field focused, and a field on a tab
+/// out of sight stays focused too. A field inside the new route (a dialog's own, `autofocus`) still gets the focus.
+class TypingReleaseObserver extends NavigatorObserver {
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // Called right at the push, before the new route takes the focus: the field is still the primary focus here
+    if (previousRoute != null) HikkaNav.releaseTyping();
   }
 }

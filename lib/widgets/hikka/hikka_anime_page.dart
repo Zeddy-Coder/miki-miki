@@ -22,6 +22,7 @@ import 'hikka_page_kit.dart';
 import 'hikka_shelf.dart';
 import 'hikka_watch_dialogs.dart';
 import 'hikka_watch_section.dart';
+import '../app_hover.dart';
 
 /// Anime page: the header (from the list data, immediately), description, information, characters, franchise,
 /// recommendations, authors, links, videos and music. Full data loads separately.
@@ -215,29 +216,33 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
   Widget _synopsis(HikkaAnime a) {
     final scale = _scale;
     final text = a.synopsis;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Опис', style: hikkaStyle(13.5 * scale, weight: FontWeight.bold)),
-        SizedBox(height: 8 * scale),
-        if (text == null)
-          Text('Опису поки немає.', style: hikkaStyle(13 * scale, color: uiTheme.textMuted))
-        else ...[
-          HikkaSynopsis(
-            source: text,
-            scale: scale,
-            fontSize: 13.5,
-            lines: 5,
-            open: _route.memo['synopsis'] == true,
-            onOpen: (v) => _route.memo['synopsis'] = v,
-          ),
-          if (a.synopsisUa == null)
-            Padding(
-              padding: EdgeInsets.only(top: 6 * scale),
-              child: Text('Опис англійською: українського поки немає.', style: hikkaStyle(11.5 * scale, color: uiTheme.textDarkMuted)),
+    // As wide as the "Дивитись" block above it: across a whole wide window a line ran to some two hundred letters
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: hikkaReadableWidth(scale)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Опис', style: hikkaStyle(13.5 * scale, weight: FontWeight.bold)),
+          SizedBox(height: 8 * scale),
+          if (text == null)
+            Text('Опису поки немає.', style: hikkaStyle(13 * scale, color: uiTheme.textMuted))
+          else ...[
+            HikkaSynopsis(
+              source: text,
+              scale: scale,
+              fontSize: 13.5,
+              lines: 5,
+              open: _route.memo['synopsis'] == true,
+              onOpen: (v) => _route.memo['synopsis'] = v,
             ),
+            if (a.synopsisUa == null)
+              Padding(
+                padding: EdgeInsets.only(top: 6 * scale),
+                child: Text('Опис англійською: українського поки немає.', style: hikkaStyle(11.5 * scale, color: uiTheme.textDarkMuted)),
+              ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -416,37 +421,72 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
     return _phoneTop(shown, pad);
   }
 
-  /// Phone: a bright banner under the status bar with the poster on its lower edge, "Назад" and the list bookmark on its
-  /// corners; under it the title, the second title, genres, the main button with its one-line summary and the description.
-  /// Everything on the banner is measured from the top of the screen.
+  /// The poster's width on a phone, of the screen's
+  static const double phonePosterShare = 0.34;
+
+  /// The phone banner's proportions once its picture is decoded: kept with the route, so coming back to the page does
+  /// not move the header again
+  double? get _bannerAspect => _route.memo['bannerAspect'] as double?;
+
+  void _onBannerAspect(double aspect) {
+    if (!mounted || _route.memo['bannerAspect'] == aspect) return;
+    setState(() => _route.memo['bannerAspect'] = aspect);
+  }
+
+  /// Phone: the banner whole under the status bar, across the screen at its own proportions, its blurred continuation
+  /// below it ([HikkaTitleBackdrop.whole]); the poster on its lower edge (never higher than just under the bar), "Назад"
+  /// and the list bookmark on its corners; under it the title, the second title, genres, the main button with its
+  /// one-line summary and the description. Everything on the banner is measured from the top of the screen. Until the
+  /// picture is decoded the poster stands just under the bar; then the header slides to the picture's proportions
   Widget _phoneTop(HikkaAnime shown, double pad) {
     final scale = _scale;
     final status = HikkaNav.immersive(widget.route) ? MediaQuery.paddingOf(context).top : 0.0;
     final origin = _origin;
-    final bannerBottom = status + 120 * scale;
-    final posterW = 128 * scale;
     final lang = HikkaPrefs.instance.titleLang;
     final prefs = HikkaPrefs.instance;
     final second = prefs.showSecondary ? shown.secondaryTitle(lang, prefs.secondaryLang) : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Positioned(left: -pad, right: -pad, top: -origin, height: bannerBottom, child: HikkaTitleBackdrop(anime: shown, soft: true)),
-            Padding(
-              padding: EdgeInsets.only(top: math.max(0.0, status + 24 * scale - origin)),
-              child: Center(
-                child: SizedBox(
-                  width: posterW,
-                  child: HikkaPoster(url: shown.image, malId: shown.malId, scale: scale, radius: 14, aspect: 128 / 180, icon: Symbols.movie_rounded),
+        LayoutBuilder(builder: (context, box) {
+          // The banner goes to the screen's edges
+          final width = box.maxWidth + 2 * pad;
+          // A third of the screen (176 dp on a 520 dp phone), at least the old 128: a big poster on the banner's edge
+          // hides the seam of its blurred continuation
+          final posterW = (width * phonePosterShare).clamp(128 * scale, 200 * scale).toDouble();
+          final posterH = posterW * 180 / 128;
+          final aspect = _bannerAspect;
+          final picture = aspect == null ? 0.0 : width / aspect;
+          final posterTop = math.max(status + 24 * scale, picture - posterH * 0.55);
+          // The continuation sinks into the page by the poster's lower edge
+          final bannerBottom = math.max(status + 120 * scale, posterTop + posterH);
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedPositioned(
+                duration: AppAnim.slow,
+                curve: AppAnim.easeOut,
+                left: -pad,
+                right: -pad,
+                top: -origin,
+                height: bannerBottom,
+                child: HikkaTitleBackdrop(anime: shown, whole: true, veil: status, onAspect: _onBannerAspect),
+              ),
+              AnimatedPadding(
+                duration: AppAnim.slow,
+                curve: AppAnim.easeOut,
+                padding: EdgeInsets.only(top: math.max(0.0, posterTop - origin)),
+                child: Center(
+                  child: SizedBox(
+                    width: posterW,
+                    child: HikkaPoster(url: shown.image, malId: shown.malId, scale: scale, radius: 16, aspect: 128 / 180, icon: Symbols.movie_rounded),
+                  ),
                 ),
               ),
-            ),
-            _bookmark(shown, pad),
-          ],
-        ),
+              _bookmark(shown, pad),
+            ],
+          );
+        }),
         SizedBox(height: 14 * scale),
         Text(shown.title(lang), style: hikkaStyle(21 * scale, weight: FontWeight.bold, height: 1.2)),
         if (second != null)
@@ -499,15 +539,15 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
                 borderRadius: r,
                 splashColor: Colors.transparent,
                 highlightColor: uiTheme.touchHighlight,
-                hoverColor: uiTheme.hoverOverlay,
+                hoverColor: Colors.transparent,
                 onTap: () => HikkaNav.instance.openCatalog(HikkaSearchFilters(genres: {genres[i].slug})),
-                child: Padding(
+                child: AppHover(radius: r, child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 13 * scale),
                   child: Center(
                     widthFactor: 1,
                     child: Text(genres[i].name, style: hikkaStyle(12.5 * scale, color: Color.lerp(uiTheme.textMuted, uiTheme.textSecondary, 0.5))),
                   ),
-                ),
+                )),
               ),
             ),
           ),
@@ -713,7 +753,7 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
 
     return LayoutBuilder(
       builder: (context, c) {
-        final wide = _wideLayout = math.min(c.maxWidth, HikkaLayout.maxContentWidth) >= hikkaWideBreakpoint;
+        final wide = _wideLayout = math.min(c.maxWidth, HikkaLayout.maxContent(scale)) >= hikkaWideBreakpoint;
         final page = HikkaPageFrame(
           scale: scale,
           controller: _scroll,

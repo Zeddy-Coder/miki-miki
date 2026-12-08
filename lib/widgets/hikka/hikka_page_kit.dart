@@ -10,8 +10,9 @@ import '../app_ui_kit.dart';
 import '../design_kit.dart' show showAppMenu, appRectOf, AppMenuEntry;
 import '../line_icons.dart';
 import 'hikka_common.dart';
+import '../app_hover.dart';
 
-/// A scrolling page frame: content centered up to [HikkaLayout.maxContentWidth], a thin scrollbar,
+/// A scrolling page frame: content centered up to [HikkaLayout.maxContent] (the page's column), a thin scrollbar,
 /// bottom padding for the collapsed player. Children handle the side padding themselves (shelves go to the screen edge).
 class HikkaPageFrame extends StatelessWidget {
   final double scale;
@@ -63,7 +64,7 @@ class HikkaPageFrame extends StatelessWidget {
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: HikkaLayout.maxContentWidth),
+              constraints: BoxConstraints(maxWidth: HikkaLayout.maxContent(scale)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
             ),
           ),
@@ -75,7 +76,7 @@ class HikkaPageFrame extends StatelessWidget {
       // would run on every scroll frame); the pieces keep the column's loose width, as in it
       content = LayoutBuilder(
         builder: (context, box) {
-          final column = math.min(HikkaLayout.maxContentWidth, columnWidth ?? double.infinity);
+          final column = math.min(HikkaLayout.maxContent(scale), columnWidth ?? double.infinity);
           final side = math.max(0.0, (box.maxWidth - column) / 2);
           return AppScrollbar(
             scale: scale,
@@ -108,6 +109,22 @@ class HikkaPageFrame extends StatelessWidget {
     }
     return content;
   }
+}
+
+/// [child] in the page's column: centered and at most [HikkaLayout.maxContent] wide, as the content of
+/// [HikkaPageFrame] is, so a row laid out across the window (a "Back" bar, a row of a list) starts where the page's
+/// content starts on a window wider than the column
+class HikkaColumn extends StatelessWidget {
+  final double scale;
+  final Widget child;
+
+  const HikkaColumn({super.key, required this.scale, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(constraints: BoxConstraints(maxWidth: HikkaLayout.maxContent(scale)), child: child),
+      );
 }
 
 /// A page section: a heading (with a subtitle and actions on the right) and content
@@ -202,8 +219,8 @@ class HikkaSortLine<T> extends StatelessWidget {
               borderRadius: uiTheme.borderRadius(8 * scale),
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
-              child: Padding(
+              hoverColor: Colors.transparent,
+              child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 8 * scale),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -213,7 +230,7 @@ class HikkaSortLine<T> extends StatelessWidget {
                     LineIconView(LineIcon.chevronDown, size: 16 * scale, color: uiTheme.textMuted),
                   ],
                 ),
-              ),
+              )),
             ),
           ),
         ),
@@ -498,7 +515,12 @@ class HikkaCollapsingHeader extends StatefulWidget {
   final Widget body;
   final Object? resetOn;
 
-  const HikkaCollapsingHeader({super.key, required this.header, required this.body, this.resetOn});
+  /// The header's content (with a page's part put in its slot) stands in a centered column this wide: the page's
+  /// column ([HikkaLayout.maxContent]), so on a wide window the title, the search and the buttons stand over the
+  /// content, not at the window's edges. Its background still spans the whole width
+  final double? maxWidth;
+
+  const HikkaCollapsingHeader({super.key, required this.header, required this.body, this.resetOn, this.maxWidth});
 
   @override
   State<HikkaCollapsingHeader> createState() => _HikkaCollapsingHeaderState();
@@ -576,6 +598,13 @@ class _HikkaCollapsingHeaderState extends State<HikkaCollapsingHeader> with Sing
     final outer = AppHeaderInset.maybeOf(context);
     final outerInset = outer?.inset ?? 0;
     final bg = uiTheme.bgPrimary;
+    Widget content = _slot.widget == null
+        ? widget.header
+        : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [widget.header, _slot.widget!]);
+    final column = widget.maxWidth;
+    if (column != null) {
+      content = Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: column), child: content));
+    }
     final header = AnimatedBuilder(
       animation: Listenable.merge([_factor, if (outer?.shown != null) outer!.shown!]),
       builder: (context, child) {
@@ -596,7 +625,7 @@ class _HikkaCollapsingHeaderState extends State<HikkaCollapsingHeader> with Sing
             return false;
           },
           // Column(min) gives the header unbounded height: otherwise its Column(max) would stretch across the whole screen and catch touches
-          child: SizeChangedLayoutNotifier(child: Column(mainAxisSize: MainAxisSize.min, children: [KeyedSubtree(key: _headerKey, child: Padding(padding: const EdgeInsets.only(bottom: 8), child: _slot.widget == null ? widget.header : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [widget.header, _slot.widget!])))])),
+          child: SizeChangedLayoutNotifier(child: Column(mainAxisSize: MainAxisSize.min, children: [KeyedSubtree(key: _headerKey, child: Padding(padding: const EdgeInsets.only(bottom: 8), child: content))])),
         ),
       ),
     );
@@ -661,7 +690,10 @@ class _HikkaLazyState extends State<HikkaLazy> {
     if (_shown || !mounted) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
-    final top = box.localToGlobal(Offset.zero).dy;
+    // Measured from the app's overlay, in the same pixels as the screen height below (the interface scale, AppZoom,
+    // draws the app larger: the plain global offset is in the screen's own pixels)
+    final overlay = Overlay.maybeOf(context, rootOverlay: true)?.context.findRenderObject();
+    final top = box.localToGlobal(Offset.zero, ancestor: overlay is RenderBox ? overlay : null).dy;
     final screen = MediaQuery.sizeOf(context).height;
     if (top < screen + widget.lead) {
       _position?.removeListener(_check);

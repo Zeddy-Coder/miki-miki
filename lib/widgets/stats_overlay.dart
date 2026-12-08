@@ -74,17 +74,18 @@ class _StatsOverlayState extends State<StatsOverlay> {
 
   /// A block about video, speed and sync (shared by the file and the clipboard)
   String _videoBlock() {
-    final vTrack = widget.player.state.tracks.video.firstOrNull;
     final aTrack = widget.player.state.track.audio;
+    final s = widget.stats;
     return '''
 Файл: ${widget.player.state.playlist.medias.firstOrNull?.uri ?? "Невідомо"}
 
 --- [ ВІДЕОПОТІК ТА РЕАЛЬНИЙ FPS ] ---
-Відеокодек: ${vTrack?.codec ?? "HEVC / H.265 (10-bit)"}
-Роздільна здатність: ${vTrack?.w ?? 3840}x${vTrack?.h ?? 1606}
+Відеокодек: ${s.videoCodec}
+Роздільна здатність: ${s.videoWidth > 0 && s.videoHeight > 0 ? '${s.videoWidth}x${s.videoHeight}' : '—'}
 Частота контейнера: ${widget.stats.containerFps.toStringAsFixed(3)} FPS
 Очікуваний FPS: ${widget.stats.expectedFps.toStringAsFixed(2)} FPS
 Фактичний рендер FPS: ${widget.stats.currentFps.toStringAsFixed(2)} FPS
+Кадрів після фільтрів: ${widget.stats.filteredFps > 0 ? '${widget.stats.filteredFps.toStringAsFixed(2)} FPS' : '—'}
 Апаратний декодер: ${widget.stats.hwdecActive}
 Швидкість: ${AppFormatters.formatSpeed(widget.currentSpeed)}
 Гучність: ${widget.currentVolume.toInt()}%
@@ -302,11 +303,10 @@ ${widget.mpvLogs.join('\n')}
 
   Widget _buildOverviewTab(double scale) {
     final stats = widget.stats;
-    final vTrack = widget.player.state.tracks.video.firstOrNull;
     final aTrack = widget.player.state.track.audio;
     final bool hasDrops = stats.totalDroppedFrames > 0;
 
-    final resolution = (vTrack?.w != null && vTrack?.h != null) ? '${vTrack!.w}×${vTrack.h}' : '—';
+    final resolution = stats.videoWidth > 0 && stats.videoHeight > 0 ? '${stats.videoWidth}×${stats.videoHeight}' : '—';
 
     return AppScrollbar(
       scale: scale,
@@ -341,13 +341,21 @@ ${widget.mpvLogs.join('\n')}
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 section('Відеопотік', 'Що закодовано у файлі', [
-                  AppStatTile(scale: scale, icon: Symbols.movie_rounded, label: 'Кодек', value: vTrack?.codec ?? '—'),
+                  AppStatTile(scale: scale, icon: Symbols.movie_rounded, label: 'Кодек', value: stats.videoCodec),
                   AppStatTile(scale: scale, icon: Symbols.aspect_ratio_rounded, label: 'Роздільна здатність', value: resolution),
                   AppStatTile(scale: scale, icon: Symbols.slow_motion_video_rounded, label: 'Частота контейнера', value: '${stats.containerFps.toStringAsFixed(3)} FPS'),
                   AppStatTile(scale: scale, icon: Symbols.target_rounded, label: 'Очікуваний FPS', value: '${stats.expectedFps.toStringAsFixed(2)} FPS'),
                 ]),
                 section('Відтворення', 'Поточний стан плеєра', [
                   AppStatTile(scale: scale, icon: Symbols.speed_rounded, label: 'Фактичний FPS', value: '${stats.currentFps.toStringAsFixed(1)} FPS'),
+                  // With Anime4K's repeated-frames filter: how many frames a second the shaders really get
+                  if (stats.filteredFps > 0 && stats.containerFps > 0 && stats.filteredFps < stats.containerFps * 0.97)
+                    AppStatTile(
+                      scale: scale,
+                      icon: Symbols.burst_mode_rounded,
+                      label: 'Кадрів для шейдерів',
+                      value: '${stats.filteredFps.toStringAsFixed(1)} з ${stats.containerFps.toStringAsFixed(1)} FPS (−${(100 * (1 - stats.filteredFps / stats.containerFps)).round()} %)',
+                    ),
                   AppStatTile(scale: scale, icon: Symbols.fast_forward_rounded, label: 'Швидкість', value: AppFormatters.formatSpeed(widget.currentSpeed)),
                   AppStatTile(scale: scale, icon: Symbols.volume_up_rounded, label: 'Гучність', value: '${widget.currentVolume.toInt()}%'),
                   AppStatTile(scale: scale, icon: Symbols.music_note_rounded, label: 'Аудіодоріжка', value: aTrack.title ?? aTrack.language ?? '—'),

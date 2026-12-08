@@ -541,7 +541,7 @@ void main() {
   });
 
   group('профіль', () {
-    testWidgets('профіль: блок акаунта, «Список» смужкою й рядками, «Застосунок», «Акаунт» із виходом через питання, далі «Активність», улюблене, «Історія»', (tester) async {
+    testWidgets('профіль-вітрина: картка (ім’я, роль, підписники, опис, посилання, три числа, статуси), «Зараз дивлюсь», улюблене, «Активність», «Історія»; «Застосунок» і «Акаунт» під карткою, вихід через питання', (tester) async {
       signIn();
       await openTab(tester, MainTab.profile);
       await load(tester, rounds: 10);
@@ -551,21 +551,35 @@ void main() {
       expect(find.textContaining('стежать'), findsOneWidget);
       expect(find.text('На Hikka з січня 2024'), findsOneWidget);
       expect(find.text('Telegram'), findsOneWidget);
-      expect(find.text('Список'), findsOneWidget);
-      expect(find.text('Час перегляду'), findsOneWidget);
+      expect(find.byType(HikkaProfileCard), findsOneWidget);
+      // Three numbers on the card: titles in the lists (2 + 1 + 1), watched, watch time
+      final card = find.byType(HikkaProfileCard);
+      expect(find.descendant(of: card, matching: find.text('у списку')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('переглянуто')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('у перегляді')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('4')), findsOneWidget, reason: 'у списку 4');
+      expect(find.text('Час перегляду'), findsNothing, reason: 'час — числом на картці');
       expect(account.calls, containsAll(['GET /user/tester', 'GET /user/tester/stats', 'GET /follow/tester/stats', 'GET /user/tester/activity']));
 
-      // Status counters come from `GET /watch/tester/stats`: a bar of shares and a row per status with its number
+      // Status counters come from `GET /watch/tester/stats`: a bar of shares and each status with its number
       final summary = find.byType(HikkaListSummary);
       expect(find.byKey(const ValueKey('list-bar')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('list-row-watching')), matching: find.text('2')), findsOneWidget, reason: 'дивлюсь 2');
       expect(find.descendant(of: summary, matching: find.textContaining('%')), findsNothing, reason: 'відсотків немає');
+      // "Зараз дивлюсь": the titles in "Дивлюсь", the one changed last first, with progress
+      expect(find.text('Зараз дивлюсь'), findsOneWidget);
+      expect(account.listBodies.any((b) => b['watch_status'] == 'watching'), isTrue);
+      expect(find.text('5 з 25 серій'), findsOneWidget);
+      expect(find.text('3 з 37 серій'), findsOneWidget);
       await shot(tester, 'profile_signed_in_desktop');
 
-      // "Застосунок" and "Акаунт" right under the list; the gear stays in the header
+      // A wide window: "Застосунок" and "Акаунт" under the card; downloads and the gear in the header
       expect(find.text('Застосунок'), findsOneWidget);
       expect(find.byKey(const ValueKey('profile-settings')), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Застосунок')).dy, greaterThan(tester.getBottomLeft(card).dy), reason: 'під карткою');
+      expect(tester.getTopLeft(find.text('Застосунок')).dx, lessThan(tester.getTopLeft(find.text('Зараз дивлюсь')).dx), reason: 'у лівій колонці');
       expect(find.byTooltip('Налаштування застосунку'), findsOneWidget);
+      expect(find.byTooltip('Завантаження'), findsOneWidget);
       expect(find.text('Про Miki Miki'), findsNothing, reason: '«Про застосунок» — у налаштуваннях');
       expect(find.byTooltip('Акаунт'), findsNothing, reason: 'окремого вікна акаунта немає');
 
@@ -620,7 +634,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('«Список»: смужка часток за статусами й рядки з числами; дотик до рядка — цей статус', (tester) async {
+    testWidgets('«Зараз дивлюсь»: «+1» позначає наступну серію, остання переносить у «Переглянуто»', (tester) async {
+      signIn();
+      account.mine[deathNote] = account.watchJson(deathNote, status: 'watching', episodes: 36);
+      await openTab(tester, MainTab.profile);
+      await load(tester, rounds: 10);
+      await tester.tap(find.byKey(ValueKey('watching-next-$aot')));
+      await load(tester, rounds: 6);
+      expect(account.calls, contains('PUT /watch/$aot'));
+      expect(account.mine[aot]?['episodes'], 6);
+      expect(account.mine[aot]?['status'], 'watching');
+      expect(find.text('6 з 25 серій'), findsOneWidget);
+      // The last episode: the title is watched, the button is gone
+      await tester.tap(find.byKey(ValueKey('watching-next-$deathNote')));
+      await load(tester, rounds: 6);
+      expect(account.mine[deathNote]?['episodes'], 37);
+      expect(account.mine[deathNote]?['status'], 'completed');
+      expect(find.byKey(ValueKey('watching-next-$deathNote')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('статуси на картці: смужка часток і кожен статус із числом; дотик — цей статус', (tester) async {
       setScreen(tester, kNarrow);
       AppPlatform.debugMobile = true;
       addTearDown(() => AppPlatform.debugMobile = null);
@@ -632,11 +666,13 @@ void main() {
           backgroundColor: uiTheme.bgPrimary,
           body: ListView(
             children: [
-              HikkaListSummary(
-                scale: 1,
-                inset: 18,
-                stats: const HikkaWatchStats(completed: 488, watching: 21, planned: 69, dropped: 77, onHold: 18, duration: 215108),
-                onStatus: tapped.add,
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: HikkaListSummary(
+                  scale: 1,
+                  stats: const HikkaWatchStats(completed: 488, watching: 21, planned: 69, dropped: 77, onHold: 18, duration: 215108),
+                  onStatus: tapped.add,
+                ),
               ),
             ],
           ),
@@ -712,8 +748,10 @@ void main() {
       expect(find.text('Користувач'), findsOneWidget);
       expect(find.text('other'), findsOneWidget, reason: 'ім’я в шапці профілю (смуга — лише «Користувач»)');
       expect(find.text('Модератор'), findsNothing);
-      expect(find.text('Час перегляду'), findsOneWidget);
-      // Other users' status rows are not clickable
+      expect(find.text('у перегляді'), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile-downloads')), findsNothing, reason: 'рядки застосунку — лише у своєму профілі');
+      expect(find.byKey(ValueKey('watching-next-$aot')), findsNothing, reason: '«+1» — лише у своєму профілі');
+      // Other users' statuses are not clickable
       await tester.tap(find.descendant(of: find.byType(HikkaListSummary), matching: find.text('Дивлюсь')));
       await load(tester, rounds: 3);
       expect(HikkaNav.instance.main, MainTab.home);

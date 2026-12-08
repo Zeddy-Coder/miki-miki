@@ -217,7 +217,7 @@ class _VolumePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final h = (3.0 + 1.0 * active) * scale;
     final cy = size.height / 2;
-    final radius = Radius.circular(h / 2);
+    final radius = Radius.circular(uiTheme.roundRadius(h / 2));
     canvas.drawRRect(
       RRect.fromRectAndRadius(Rect.fromLTWH(0, cy - h / 2, size.width, h), radius),
       Paint()..color = Colors.white.withValues(alpha: 0.25),
@@ -492,7 +492,7 @@ class _AppSeekBarState extends State<AppSeekBar> {
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: Colors.black,
-                    borderRadius: BorderRadius.circular(8 * scale),
+                    borderRadius: uiTheme.borderRadius(8 * scale),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
                     boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 14 * scale, offset: Offset(0, 4 * scale))],
                   ),
@@ -510,7 +510,7 @@ class _AppSeekBarState extends State<AppSeekBar> {
               ],
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 9 * scale, vertical: 4 * scale),
-                decoration: BoxDecoration(color: const Color(0xDB18181C), borderRadius: BorderRadius.circular(7 * scale)),
+                decoration: BoxDecoration(color: const Color(0xDB18181C), borderRadius: uiTheme.borderRadius(7 * scale)),
                 child: Text(
                   label,
                   maxLines: 1,

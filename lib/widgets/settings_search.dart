@@ -34,7 +34,7 @@ final List<SettingsSearchEntry> settingsSearchIndex = [
   const SettingsSearchEntry(0, 'Оформлення', 'Тема оформлення', Symbols.dark_mode_rounded, keywords: ['темна', 'світла', 'нічна', 'theme']),
   const SettingsSearchEntry(0, 'Оформлення', 'Радіус заокруглення', Symbols.rounded_corner_rounded, keywords: ['кути', 'округлення']),
   const SettingsSearchEntry(0, 'Основний колір', 'Акцентний колір', Symbols.format_color_fill_rounded, keywords: ['колір', 'акцент', 'accent']),
-  SettingsSearchEntry(0, 'Оформлення', 'Масштаб налаштувань', Symbols.zoom_in_rounded, keywords: ['розмір', 'шрифт', 'dpi', 'zoom'], when: _mobile),
+  SettingsSearchEntry(0, 'Оформлення', 'Масштаб інтерфейсу', Symbols.zoom_in_rounded, keywords: ['розмір', 'шрифт', 'dpi', 'zoom', 'масштаб налаштувань'], when: _mobile),
   // Субтитри
   const SettingsSearchEntry(1, 'Субтитри', 'Автоматичне ввімкнення субтитрів', Symbols.subtitles_rounded, keywords: ['мова субтитрів', 'пріоритет мов']),
   const SettingsSearchEntry(1, 'Стилі SSA / ASS', 'Вигляд субтитрів SSA', Symbols.style_rounded, keywords: ['ass', 'ssa', 'стилі']),
@@ -58,10 +58,13 @@ final List<SettingsSearchEntry> settingsSearchIndex = [
   const SettingsSearchEntry(2, 'Прискорення', 'Швидкість прискорення', Symbols.bolt_rounded, spot: 'Прискорення утримуванням'),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Кнопка пропуску опенінґу й ендінґу', Symbols.skip_next_rounded, keywords: ['опенінг', 'ендінг', 'пропустити', 'opening']),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Автоматичний пропуск', Symbols.keyboard_double_arrow_right_rounded, keywords: ['опенінг', 'ендінг']),
-  const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Шукати опенінґ за звуком', Symbols.graphic_eq_rounded, keywords: ['опенінг', 'aniskip', 'таймкоди', 'заставка', 'аналіз']),
+  const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Опенінґ і ендінґ за звуком', Symbols.graphic_eq_rounded, keywords: ['опенінг', 'ендінг', 'aniskip', 'таймкоди', 'заставка', 'аналіз']),
+  const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Також через мобільний інтернет', Symbols.signal_cellular_alt_rounded,
+      spot: 'Опенінґ і ендінґ за звуком', keywords: ['аналіз звуку', 'трафік', 'wi-fi', 'мобільні дані']),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Пісня опенінґу й ендінґу', Symbols.album_rounded, keywords: ['пісня', 'обкладинка', 'spotify', 'youtube music', 'apple music', 'музика']),
   // Відео & GPU
   const SettingsSearchEntry(3, 'Декодування', 'Апаратний декодер відео', Symbols.memory_rounded, keywords: ['hwdec', 'gpu', 'mediacodec', 'd3d11', 'декодування']),
+  const SettingsSearchEntry(3, 'Картинка', 'Дебендинґ', Symbols.gradient_rounded, keywords: ['дебендинг', 'deband', 'градієнти', 'квадратики', 'артефакти', 'стиснення']),
   // Звук
   const SettingsSearchEntry(4, 'Звук', 'Корекція висоти тону', Symbols.graphic_eq_rounded, keywords: ['pitch', 'голос']),
   const SettingsSearchEntry(4, 'Пріоритет мов звукових доріжок', 'Мови звукових доріжок', Symbols.translate_rounded,
@@ -71,6 +74,8 @@ final List<SettingsSearchEntry> settingsSearchIndex = [
   const SettingsSearchEntry(7, 'Режим', 'Режим Anime4K', Symbols.tune_rounded, spot: 'Anime4K'),
   const SettingsSearchEntry(7, 'Якість', 'Якість шейдерів', Symbols.high_quality_rounded, spot: 'Anime4K'),
   const SettingsSearchEntry(7, 'Якість', 'Вимикати для високої роздільності', Symbols.aspect_ratio_rounded, spot: 'Anime4K'),
+  const SettingsSearchEntry(7, 'Якість', 'Пропускати повтори кадрів', Symbols.burst_mode_rounded,
+      spot: 'Anime4K', keywords: ['нагрів', 'навантаження', 'дублікати', 'mpdecimate', 'кадри']),
   // Гарячі клавіші
   SettingsSearchEntry(8, 'Схема клавіш', 'Схема клавіш', Symbols.keyboard_rounded, keywords: ['hotkeys', 'клавіатура'], when: _desktop),
   SettingsSearchEntry(8, 'Усі комбінації', 'Усі комбінації', Symbols.keyboard_command_key_rounded, keywords: ['гарячі клавіші', 'shortcut'], when: _desktop),

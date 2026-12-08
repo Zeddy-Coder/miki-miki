@@ -28,6 +28,8 @@ class FakeEngine implements RemoteEngine {
   @override
   Duration duration = Duration.zero;
   @override
+  Duration buffer = Duration.zero;
+  @override
   bool playing = true;
 
   @override

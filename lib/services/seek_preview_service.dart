@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import 'mpv_engines.dart';
+
 /// Seek preview: a separate "headless" player opens the same local file,
 /// seeks to the needed moment when hovering the progress bar and takes a small
 /// snapshot. Frames are cached in memory by time "buckets", so repeated hovering is instant.
@@ -138,11 +140,17 @@ class SeekPreviewService {
     _player = null;
     _opening = null;
     if (p != null) {
-      p.dispose();
+      _drop(p);
     } else {
-      opening?.then((pl) => pl?.dispose());
+      opening?.then((pl) => pl == null ? null : _drop(pl));
     }
     _log('player released (idle)');
+  }
+
+  /// The player goes; its engine is no longer this Flutter engine's to answer for
+  static void _drop(Player p) {
+    unawaited(MpvEngines.release(p));
+    p.dispose();
   }
 
   static Future<void> _pump() async {
@@ -196,6 +204,7 @@ class SeekPreviewService {
           logLevel: MPVLogLevel.error,
         ),
       );
+      MpvEngines.track(p);
       final controller = VideoController(
         p,
         configuration: const VideoControllerConfiguration(
@@ -288,9 +297,9 @@ class SeekPreviewService {
     _uri = null;
     revision.value++;
     if (p != null) {
-      p.dispose();
+      _drop(p);
     } else if (opening != null) {
-      opening.then((pl) => pl?.dispose());
+      opening.then((pl) => pl == null ? null : _drop(pl));
     }
   }
 

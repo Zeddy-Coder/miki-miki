@@ -3,6 +3,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:media_kit/media_kit.dart';
 import '../models/media_models.dart';
 import '../services/ui_theme_service.dart';
+import '../services/mpv_reader.dart';
 import '../services/remote_driver.dart';
 import '../services/seek_preview_service.dart';
 import '../services/thumbnail_service.dart';
@@ -14,6 +15,7 @@ import 'design_kit.dart';
 import 'line_icons.dart';
 import 'remote_panel.dart';
 import 'app_ui_kit.dart';
+import 'app_hover.dart';
 
 enum SidePanelType { chapters, episodes, info }
 
@@ -68,12 +70,7 @@ class _SidePanelState extends State<SidePanel> {
   int _lastScrolledTo = -2;
   final GlobalKey _currentRowKey = GlobalKey();
 
-  Future<void> _setProp(String k, String v) async {
-    try {
-      final dynamic plat = widget.player.platform;
-      await plat?.setProperty(k, v);
-    } catch (_) {}
-  }
+  void _setProp(String k, String v) => MpvProps.set(widget.player, k, v);
 
   void _toggleLoop(int index) {
     if (_loopChapter == index) {
@@ -193,11 +190,11 @@ class _SidePanelState extends State<SidePanel> {
           onTap: onTap,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
-          child: Padding(
+          hoverColor: Colors.transparent,
+          child: AppHover(child: Padding(
             padding: EdgeInsets.symmetric(horizontal: (widget.sheet ? 14 : 10) * scale, vertical: 7 * scale),
             child: child,
-          ),
+          )),
         ),
       );
 
@@ -218,12 +215,13 @@ class _SidePanelState extends State<SidePanel> {
           radius: size * 0.55,
           highlightColor: uiTheme.hoverOverlay,
           splashColor: uiTheme.hoverOverlay,
-          child: SizedBox.square(
+          hoverColor: Colors.transparent,
+          child: AppHover(circle: true, child: SizedBox.square(
             dimension: size,
             child: Center(
               child: LineIconView(icon, size: (widget.sheet ? 20 : 17) * scale, color: active ? uiTheme.accentColor : (enabled ? AppTones.rowIcon : AppTones.chevron)),
             ),
-          ),
+          )),
         ),
       ),
     );

@@ -25,6 +25,7 @@ import 'package:miki_miki/services/ui_theme_service.dart';
 import 'package:miki_miki/services/watch_models.dart';
 import 'package:miki_miki/services/watch_service.dart';
 import 'package:miki_miki/utils/platform_info.dart';
+import 'package:miki_miki/widgets/app_zoom.dart';
 import 'package:miki_miki/widgets/home_hub.dart';
 
 import 'hikka_lists_ui_test.dart' as lists;
@@ -37,6 +38,11 @@ const String frieren = 'sousou-no-frieren-ad4e3e';
 const String pics = '/tmp/concept/img';
 
 final bool kPreview = Platform.environment['PREVIEW'] == '1';
+
+/// Another picture for the banner (`BANNER=<file>`, e.g. a 16:9 TMDB-like backdrop) and a suffix for the title shot's
+/// name (`TAG=_x`), for comparing banners
+final String _bannerFile = Platform.environment['BANNER'] ?? '$pics/banner.jpg';
+final String _tag = Platform.environment['TAG'] ?? '';
 
 Future<ByteData> _bytes(String path) async => ByteData.sublistView(Uint8List.fromList(await File(path).readAsBytes()));
 
@@ -57,7 +63,7 @@ Future<void> _fonts() async {
 /// Real pictures by address: the poster, the AniList banner, character portraits; the rest are gradients
 Future<Uint8List> _picture(String url) async {
   String? file;
-  if (url.contains('anilist.co')) file = 'banner.jpg';
+  if (url.contains('anilist.co')) return File(_bannerFile).readAsBytesSync();
   if (url.contains('/anime/$frieren/') || url.contains('myanimelist')) file = 'poster.jpg';
   const chars = {'frieren-': 'c0.jpg', 'fern-': 'c1.jpg', 'stark-': 'c2.jpg', 'methode-': 'c3.jpg', 'himmel-': 'c4.jpg'};
   for (final e in chars.entries) {
@@ -73,7 +79,9 @@ void main() {
   setUpAll(_fonts);
 
   /// [statusBar] in dp; the screen is [width]×[height] dp at the density of the person's phone (2.8)
-  Future<void> render(WidgetTester tester, String name, {double width = 412, double height = 916, double statusBar = 34, List<double> scrollTo = const [], bool panel = false, bool screens = false, bool modals = false, bool guest = false, bool downloads = false, bool desktop = false}) async {
+  Future<void> render(WidgetTester tester, String name, {double width = 412, double height = 916, double statusBar = 34, List<double> scrollTo = const [], bool panel = false, bool screens = false, bool modals = false, bool guest = false, bool downloads = false, bool desktop = false, double zoom = 1}) async {
+    AppZoom.factor.value = zoom;
+    addTearDown(() => AppZoom.factor.value = 1);
     final dpr = desktop ? 1.25 : 2.8;
     tester.view.physicalSize = Size(width * dpr, height * dpr);
     tester.view.devicePixelRatio = dpr;
@@ -152,7 +160,7 @@ void main() {
     final pad = EdgeInsets.only(top: desktop ? 0 : statusBar);
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
-      builder: (context, w) => MediaQuery(data: MediaQuery.of(context).copyWith(padding: pad, viewPadding: pad), child: w!),
+      builder: (context, w) => MediaQuery(data: MediaQuery.of(context).copyWith(padding: pad, viewPadding: pad), child: AppZoom(child: w!)),
       home: Scaffold(
         backgroundColor: uiTheme.bgPrimary,
         body: HomeHub(
@@ -341,7 +349,7 @@ void main() {
     await lists.load(tester, rounds: 8);
     HikkaNav.instance.openAnime(frieren);
     await lists.load(tester, rounds: 40);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/title_$name.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/title_$name$_tag.png'));
     if (panel) {
       await tester.tap(find.byTooltip('Ще'));
       await lists.load(tester, rounds: 12);
@@ -370,6 +378,9 @@ void main() {
   testWidgets('завантаження на ПК', (tester) => render(tester, 'pc', width: 1280, height: 800, downloads: true, desktop: true), skip: !kPreview);
   testWidgets('головні вкладки на ширшому екрані, 520 dp', (tester) => render(tester, 'tabs520', width: 520, height: 1157, statusBar: 32, screens: true), skip: !kPreview);
   testWidgets('ширший екран (дрібний масштаб системи), 520 dp', (tester) => render(tester, 'w520', width: 520, height: 1157, statusBar: 32), skip: !kPreview);
+  testWidgets('телефон боком: сторінка тайтла з «Інформацією» в колонці', (tester) => render(tester, 'land', width: 997, height: 448, statusBar: 24), skip: !kPreview);
+  testWidgets('масштаб інтерфейсу 115 %: телефон боком', (tester) => render(tester, 'land115', width: 997, height: 448, statusBar: 24, zoom: 1.15), skip: !kPreview);
+  testWidgets('масштаб інтерфейсу 115 %: телефон', (tester) => render(tester, 'phone115', zoom: 1.15), skip: !kPreview);
 }
 
 

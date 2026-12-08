@@ -16,6 +16,7 @@ import 'hikka_cards.dart';
 import 'hikka_common.dart';
 import 'hikka_filter_sheet.dart';
 import 'hikka_page_kit.dart';
+import '../app_hover.dart';
 
 /// The "Каталог" section in "Огляд": search, filters with a panel and an infinite grid of cards.
 class HikkaCatalogPage extends StatefulWidget {
@@ -179,8 +180,8 @@ class _HikkaCatalogPageState extends State<HikkaCatalogPage> {
       borderRadius: uiTheme.borderRadius(6 * scale),
       splashColor: Colors.transparent,
       highlightColor: uiTheme.touchHighlight,
-      hoverColor: uiTheme.hoverOverlay,
-      child: Padding(
+      hoverColor: Colors.transparent,
+      child: AppHover(radius: uiTheme.borderRadius(6 * scale), child: Padding(
         padding: EdgeInsets.symmetric(vertical: AppPlatform.isMobile ? 8 : 3 * scale, horizontal: 2),
         child: ListenableBuilder(
           listenable: _pager,
@@ -191,12 +192,13 @@ class _HikkaCatalogPageState extends State<HikkaCatalogPage> {
             style: TextStyle(fontFamily: 'Arial', color: uiTheme.textMuted, fontSize: 13 * scale),
           ),
         ),
-      ),
+      )),
     );
 
     return Stack(
       children: [
         HikkaCollapsingHeader(
+          maxWidth: HikkaLayout.maxContent(scale),
           header: shared
               // "Огляд" has the search field in its header: here the summary with the filter button
               ? Padding(
@@ -230,6 +232,7 @@ class _HikkaCatalogPageState extends State<HikkaCatalogPage> {
         ),
         MobileSheetFrame(
           open: _sheetOpen,
+          overScreen: true,
           onDismiss: () => setState(() => _sheetOpen = false),
           child: HikkaFilterSheet(
             scale: scale,

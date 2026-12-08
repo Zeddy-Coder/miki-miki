@@ -12,6 +12,7 @@ import 'app_media_thumbnail.dart';
 import 'app_ui_kit.dart';
 import 'design_kit.dart' show AppGroupCaption, AppLineRow, AppMediaRow, AppPillTab;
 import 'line_icons.dart';
+import 'app_hover.dart';
 
 /// Local media library: open a file or link, file history, the last queue and playlists. It used to be
 /// the main screen; now Miki Miki works from the Hikka catalog, so the library is hidden and enabled in
@@ -372,8 +373,8 @@ class _LocalLibraryState extends State<LocalLibrary> {
       borderRadius: uiTheme.borderRadius(6 * scale),
       splashColor: Colors.transparent,
       highlightColor: uiTheme.touchHighlight,
-      hoverColor: uiTheme.hoverOverlay,
-      child: Padding(
+      hoverColor: Colors.transparent,
+      child: AppHover(radius: uiTheme.borderRadius(6 * scale), child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: 4 * scale),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -382,7 +383,7 @@ class _LocalLibraryState extends State<LocalLibrary> {
             LineIconView(LineIcon.chevronRight, size: 14 * scale, color: uiTheme.textMuted),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -450,8 +451,8 @@ class _LocalLibraryState extends State<LocalLibrary> {
         onTap: () => widget.onOpenQueue(items, idx),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Stack(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Stack(
           children: [
             Padding(
               padding: EdgeInsets.all(10 * scale),
@@ -475,10 +476,11 @@ class _LocalLibraryState extends State<LocalLibrary> {
                     child: InkResponse(
                       onTap: () => _saveQueueAsPlaylist(items),
                       radius: 20 * scale,
-                      child: SizedBox.square(
+                      hoverColor: Colors.transparent,
+                      child: AppHover(circle: true, child: SizedBox.square(
                         dimension: AppPlatform.isMobile ? 44.0 : 36 * scale,
                         child: Center(child: LineIconView(LineIcon.playlist, size: 20 * scale, color: uiTheme.textMuted)),
-                      ),
+                      )),
                     ),
                   ),
                   SizedBox(width: 4 * scale),
@@ -513,7 +515,7 @@ class _LocalLibraryState extends State<LocalLibrary> {
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -802,11 +804,11 @@ class _LocalLibraryState extends State<LocalLibrary> {
               InkWell(
                 onTap: () => widget.onOpenQueue(items, 0),
                 borderRadius: uiTheme.borderRadius(8 * scale),
-                hoverColor: uiTheme.hoverOverlay,
-                child: Padding(
+                hoverColor: Colors.transparent,
+                child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: Padding(
                   padding: EdgeInsets.all(6 * scale),
                   child: Icon(Symbols.play_arrow_rounded, color: uiTheme.accentColor, size: 22 * scale, weight: 300, opticalSize: 24),
-                ),
+                )),
               ),
           ],
         ),
@@ -932,11 +934,11 @@ class _LocalLibraryState extends State<LocalLibrary> {
                 setState(() {});
               },
               borderRadius: uiTheme.borderRadius(8 * scale),
-              hoverColor: uiTheme.hoverOverlay,
-              child: Padding(
+              hoverColor: Colors.transparent,
+              child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: Padding(
                 padding: EdgeInsets.all(6 * scale),
                 child: Icon(Symbols.close_rounded, color: uiTheme.textMuted, size: 18 * scale, weight: 300, opticalSize: 24),
-              ),
+              )),
             ),
           ],
         ),

@@ -16,6 +16,7 @@ import 'hikka_common.dart';
 import 'hikka_community_cards.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_shelf.dart';
+import '../app_hover.dart';
 
 /// The "Усе" section in "Огляд": today's episodes, collections as fans of posters, articles as rows, then the catalog
 /// and characters. Each block has a calm "Усі ›" that opens the matching section in full.
@@ -193,8 +194,8 @@ class _AiringRow extends StatelessWidget {
         onTap: () => HikkaNav.instance.openAnime(a.slug, seed: a),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Padding(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Padding(
           padding: EdgeInsets.symmetric(horizontal: pad, vertical: 7 * scale),
           child: Row(
             children: [
@@ -218,7 +219,7 @@ class _AiringRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        )),
       ),
     );
   }

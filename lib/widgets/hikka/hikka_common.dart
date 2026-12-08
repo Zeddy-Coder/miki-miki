@@ -15,6 +15,7 @@ import '../app_animation_kit.dart';
 import '../app_tones.dart';
 import '../app_ui_kit.dart';
 import '../line_icons.dart';
+import '../app_hover.dart';
 
 /// Shared catalog page sizes
 class HikkaLayout {
@@ -27,8 +28,17 @@ class HikkaLayout {
   /// Side padding of the content
   static double sidePad(BuildContext context, double scale) => compact(context) ? 16.0 : 24 * scale;
 
-  /// Maximum content width (on very wide windows the rest stays empty)
+  /// Maximum content width on a phone or a tablet (the rest stays empty)
   static const double maxContentWidth = 1240;
+
+  /// Maximum content width of a page: on a PC it grows with the interface scale (1800 at 1.0, 2250 at 1.25), so a
+  /// 1080p or 1440p screen is filled edge to edge and only an ultrawide one keeps margins (before, 1240 at any scale
+  /// left a narrow column in the middle of a big monitor)
+  static double maxContent(double scale) => AppPlatform.isMobile ? maxContentWidth : math.max(maxContentWidth, 1800 * scale);
+
+  /// The side padding that puts content laid out across the whole [width] (a grid, a list of slivers) into the page's
+  /// column, as `HikkaPageFrame` does: the page padding [pad], plus the margin around the column on a wider window
+  static double columnSide(double width, double scale, double pad) => math.max(pad, (width - maxContent(scale)) / 2 + pad);
 
   /// Height of the page title row
   static double barHeight(double scale) => AppPlatform.isMobile ? 56.0 : 52 * scale;
@@ -79,6 +89,9 @@ class HikkaPoster extends StatelessWidget {
   /// The title's MAL id: if set, the poster comes from AniList (better quality, no text), and Hikka stays as the fallback
   final int malId;
 
+  /// How much the picture grows while the card it lies in is hovered ([AppHover]; a wide banner wants less)
+  final double hoverZoom;
+
   const HikkaPoster({
     super.key,
     required this.url,
@@ -91,6 +104,7 @@ class HikkaPoster extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.alignment = Alignment.topCenter,
     this.border = true,
+    this.hoverZoom = 1.05,
   });
 
   @override
@@ -150,7 +164,7 @@ class HikkaPoster extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: r,
-          child: Stack(fit: StackFit.expand, children: [picture, if (overlay != null) overlay!]),
+          child: Stack(fit: StackFit.expand, children: [AppHoverPicture(zoom: hoverZoom, radius: r, child: picture), if (overlay != null) overlay!]),
         ),
       ),
     );
@@ -414,9 +428,9 @@ class HikkaChip extends StatelessWidget {
                 borderRadius: r,
                 splashColor: Colors.transparent,
                 highlightColor: uiTheme.touchHighlight,
-                hoverColor: uiTheme.hoverOverlay,
+                hoverColor: Colors.transparent,
                 onTap: onTap,
-                child: content,
+                child: AppHover(radius: r, child: content),
               ),
             ),
     );
@@ -475,8 +489,10 @@ class HikkaLinkButton extends StatelessWidget {
         borderRadius: uiTheme.borderRadius(6 * scale),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: ConstrainedBox(
+        hoverColor: Colors.transparent,
+        child: AppHover(
+          radius: uiTheme.borderRadius(6 * scale),
+          child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: AppPlatform.isMobile && !calm ? AppPlatform.touchTarget : 0),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: 8 * scale, vertical: (calm ? 2 : 4) * scale),
@@ -499,6 +515,7 @@ class HikkaLinkButton extends StatelessWidget {
                 if (icon == null) Icon(Symbols.chevron_right_rounded, color: calm ? uiTheme.textDarkMuted : uiTheme.accentColor, size: (calm ? 14 : 16) * scale),
               ],
             ),
+          ),
           ),
         ),
       ),
@@ -541,9 +558,12 @@ class HikkaIconButton extends StatelessWidget {
               customBorder: RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(size / 2)),
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
+              hoverColor: Colors.transparent,
               onTap: onTap,
-              child: Icon(icon, color: active ? uiTheme.accentColor : uiTheme.textPrimary, size: 22 * scale, weight: 300, opticalSize: 24),
+              child: AppHover(
+                radius: uiTheme.borderRadius(size / 2),
+                child: Icon(icon, color: active ? uiTheme.accentColor : uiTheme.textPrimary, size: 22 * scale, weight: 300, opticalSize: 24),
+              ),
             ),
           ),
         ),
@@ -590,7 +610,10 @@ class HikkaLineButton extends StatelessWidget {
           radius: size / 2,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          child: SizedBox.square(
+          hoverColor: Colors.transparent,
+          child: AppHover(
+            circle: true,
+            child: SizedBox.square(
             dimension: size,
             child: Stack(
               alignment: Alignment.center,
@@ -612,6 +635,7 @@ class HikkaLineButton extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
             ),
           ),
         ),
@@ -782,10 +806,11 @@ class HikkaListSkeleton extends StatelessWidget {
     final gap = HikkaLayout.compact(context) ? 12.0 : 14 * scale;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final width = (constraints.maxWidth - pad * 2).clamp(0.0, HikkaLayout.maxContentWidth);
+        // The cards of the list it stands for: in the page's column, inside its padding
+        final side = HikkaLayout.columnSide(constraints.maxWidth, scale, pad);
+        final width = math.max(0.0, constraints.maxWidth - side * 2);
         final maxW = maxCardWidth * (AppPlatform.isMobile ? 1.0 : scale);
         final columns = ((width + gap) / (maxW + gap)).floor().clamp(1, 3);
-        final side = ((constraints.maxWidth - width) / 2).clamp(pad, double.infinity);
         return Padding(
           padding: EdgeInsets.symmetric(horizontal: side),
           child: Column(
@@ -956,7 +981,7 @@ class _HikkaPagedGridState<T> extends State<HikkaPagedGrid<T>> {
   }
 
   /// A grid of items; with [HikkaPagedGrid.sectionOf], several grids with section headings
-  List<Widget> _itemSlivers(double pad, double spacing, double textHeight) {
+  List<Widget> _itemSlivers(double side, double spacing, double textHeight) {
     final scale = widget.scale;
     final items = widget.pager.items;
     SliverGrid grid(int from, int to) => SliverGrid(
@@ -972,7 +997,7 @@ class _HikkaPagedGridState<T> extends State<HikkaPagedGrid<T>> {
           ),
         );
     final of = widget.sectionOf;
-    if (of == null) return [SliverPadding(padding: EdgeInsets.symmetric(horizontal: pad), sliver: grid(0, items.length))];
+    if (of == null) return [SliverPadding(padding: EdgeInsets.symmetric(horizontal: side), sliver: grid(0, items.length))];
     final out = <Widget>[];
     int start = 0;
     while (start < items.length) {
@@ -985,12 +1010,12 @@ class _HikkaPagedGridState<T> extends State<HikkaPagedGrid<T>> {
         // A grey caption, as the groups of the main tabs ("Головні · 3")
         out.add(SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(pad, start == 0 ? 6 * scale : 22 * scale, pad, 10 * scale),
+            padding: EdgeInsets.fromLTRB(side, start == 0 ? 6 * scale : 22 * scale, side, 10 * scale),
             child: Text(name, style: hikkaStyle(13 * scale, color: AppTones.caption, weight: FontWeight.w700)),
           ),
         ));
       }
-      out.add(SliverPadding(padding: EdgeInsets.symmetric(horizontal: pad), sliver: grid(start, end)));
+      out.add(SliverPadding(padding: EdgeInsets.symmetric(horizontal: side), sliver: grid(start, end)));
       start = end;
     }
     return out;
@@ -998,10 +1023,10 @@ class _HikkaPagedGridState<T> extends State<HikkaPagedGrid<T>> {
 
   /// [_itemSlivers] again only when the items, the widget or the layout changed: the loading footer coming and going
   /// leaves the grid's widgets (and so its cards) as they are
-  List<Widget> _cachedSlivers(double pad, double spacing, double textHeight) {
-    final key = (widget, widget.pager.items, pad, spacing, textHeight);
+  List<Widget> _cachedSlivers(double side, double spacing, double textHeight) {
+    final key = (widget, widget.pager.items, side, spacing, textHeight);
     if (_slivers == null || _sliversKey != key) {
-      _slivers = _itemSlivers(pad, spacing, textHeight);
+      _slivers = _itemSlivers(side, spacing, textHeight);
       _sliversKey = key;
     }
     return _slivers!;
@@ -1037,39 +1062,49 @@ class _HikkaPagedGridState<T> extends State<HikkaPagedGrid<T>> {
       body = const SizedBox.shrink();
     }
 
-    return AppScrollbar(
-      scale: scale,
-      controller: _controller,
-      child: CustomScrollView(
-        controller: _controller,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverToBoxAdapter(child: SizedBox(height: AppHeaderInset.of(context))), // room under the overlay header
-          if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-          if (skeleton)
-            SliverPadding(
-              padding: EdgeInsets.symmetric(horizontal: pad),
-              sliver: SliverGrid(
-                gridDelegate: HikkaGridDelegate(
-                  maxTileWidth: widget.maxTileWidth * (AppPlatform.isMobile ? 1.0 : scale),
-                  spacing: spacing,
-                  posterAspect: widget.posterAspect,
-                  textHeight: textHeight,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) => HikkaCardSkeleton(scale: scale, titleLines: widget.titleLines),
-                  childCount: 12,
-                ),
-              ),
-            )
-          else if (pager.items.isEmpty)
-            SliverToBoxAdapter(child: body)
-          else
-            ..._cachedSlivers(pad, spacing, textHeight),
-          SliverToBoxAdapter(child: footer),
-          SliverToBoxAdapter(child: SizedBox(height: 24 * scale + widget.bottomInset)),
-        ],
-      ),
+    // The grid stands in the page's column, as the content of `HikkaPageFrame` does (on a window wider than the column
+    // it does not run past the page's header); the scroll view itself stays as wide as the window, so the wheel and the
+    // scrollbar work at its edges. The side comes from the width alone, outside the scroll view (see `HikkaPagedList`)
+    return LayoutBuilder(
+      builder: (context, box) {
+        final side = HikkaLayout.columnSide(box.maxWidth, scale, pad);
+        final header = widget.header;
+        return AppScrollbar(
+          scale: scale,
+          controller: _controller,
+          child: CustomScrollView(
+            controller: _controller,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: AppHeaderInset.of(context))), // room under the overlay header
+              // The header keeps its own page padding: only the margin around the column is added to it
+              if (header != null) SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: side - pad), child: header)),
+              if (skeleton)
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: side),
+                  sliver: SliverGrid(
+                    gridDelegate: HikkaGridDelegate(
+                      maxTileWidth: widget.maxTileWidth * (AppPlatform.isMobile ? 1.0 : scale),
+                      spacing: spacing,
+                      posterAspect: widget.posterAspect,
+                      textHeight: textHeight,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) => HikkaCardSkeleton(scale: scale, titleLines: widget.titleLines),
+                      childCount: 12,
+                    ),
+                  ),
+                )
+              else if (pager.items.isEmpty)
+                SliverToBoxAdapter(child: body)
+              else
+                ..._cachedSlivers(side, spacing, textHeight),
+              SliverToBoxAdapter(child: footer),
+              SliverToBoxAdapter(child: SizedBox(height: 24 * scale + widget.bottomInset)),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1141,7 +1176,9 @@ class HikkaToggleRow extends StatelessWidget {
 }
 
 /// The "Інформація" card: compact rows "icon, label — value", grouped by dividers.
-/// A row with an icon, a label on the left and a value on the right; empty values are skipped.
+/// A row with an icon, a label on the left and a value on the right; empty values are skipped. A value that does not fit
+/// beside its label on one line (the narrow column of a title page, a large system font) goes under the label, to the
+/// right, and wraps only between words.
 class HikkaInfoTable extends StatelessWidget {
   final double scale;
   final List<List<(String label, String value)>> groups;
@@ -1165,48 +1202,89 @@ class HikkaInfoTable extends StatelessWidget {
     if (parts.isEmpty) return const SizedBox.shrink();
     final labelStyle = TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: 13 * scale, height: 1.3);
     final valueStyle = TextStyle(fontFamily: 'Arial', color: uiTheme.textPrimary, fontSize: 13.5 * scale, fontWeight: FontWeight.w500, height: 1.3);
+    final pillStyle = valueStyle.copyWith(color: uiTheme.accentColor, fontSize: 12.5 * scale);
+    final scaler = MediaQuery.textScalerOf(context);
+    final iconW = 28 * scale, gap = 12 * scale, pillPad = 9 * scale, logoW = 44 * scale;
+
+    /// The width of [text] on one line, at the screen's font size
+    double lineWidth(String text, TextStyle style) {
+      final p = TextPainter(text: TextSpan(text: text, style: style), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)..layout();
+      final w = p.width;
+      p.dispose();
+      return w;
+    }
+
+    // Studio logos sit on a light tile, as on hikka.io: they vanish on a dark background. Tapping opens that studio's catalog
+    Widget logoTile((String, VoidCallback?) logo) => Semantics(
+          button: logo.$2 != null,
+          label: 'Усі аніме студії',
+          child: AppPressable(
+            key: const ValueKey('info-logo'),
+            onTap: logo.$2,
+            child: Container(
+              width: 36 * scale,
+              height: 36 * scale,
+              padding: EdgeInsets.all(2 * scale),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: uiTheme.borderRadius(10 * scale)),
+              child: HikkaPoster(url: logo.$1, scale: scale, aspect: 1, radius: 7, fit: BoxFit.contain, alignment: Alignment.center, border: false),
+            ),
+          ),
+        );
 
     Widget row((String, String) r) {
       final icon = icons[r.$1];
-      final value = pills.contains(r.$1)
+      final pill = pills.contains(r.$1);
+      final value = pill
           ? Container(
-              padding: EdgeInsets.symmetric(horizontal: 9 * scale, vertical: 3 * scale),
+              padding: EdgeInsets.symmetric(horizontal: pillPad, vertical: 3 * scale),
               decoration: BoxDecoration(color: uiTheme.accentWash, borderRadius: uiTheme.borderRadius(20 * scale)),
-              child: Text(r.$2, style: valueStyle.copyWith(color: uiTheme.accentColor, fontSize: 12.5 * scale)),
+              child: Text(r.$2, style: pillStyle, textAlign: TextAlign.right),
             )
           : Text(r.$2, style: valueStyle, textAlign: TextAlign.right);
       final images = logos[r.$1] ?? const <(String, VoidCallback?)>[];
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: images.isEmpty ? 7 * scale : 6 * scale),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (icon != null) ...[Icon(icon, size: 18 * scale, color: uiTheme.textDarkMuted, weight: 300), SizedBox(width: 10 * scale)],
-            Text(r.$1, style: labelStyle),
-            SizedBox(width: 12 * scale),
-            Expanded(child: Align(alignment: Alignment.centerRight, child: value)),
-            for (final logo in images) ...[
-              SizedBox(width: 8 * scale),
-              // Studio logos sit on a light tile, as on hikka.io: they vanish on a dark background. Tapping opens that studio's catalog
-              Semantics(
-                button: logo.$2 != null,
-                label: 'Усі аніме студії',
-                child: AppPressable(
-                  key: const ValueKey('info-logo'),
-                  onTap: logo.$2,
-                  child: Container(
-                    width: 36 * scale,
-                    height: 36 * scale,
-                    padding: EdgeInsets.all(2 * scale),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: uiTheme.borderRadius(10 * scale)),
-                    child: HikkaPoster(url: logo.$1, scale: scale, aspect: 1, radius: 7, fit: BoxFit.contain, alignment: Alignment.center, border: false),
-                  ),
-                ),
+      final leading = [if (icon != null) ...[Icon(icon, size: 18 * scale, color: uiTheme.textDarkMuted, weight: 300), SizedBox(width: 10 * scale)]];
+      final tiles = [for (final logo in images) ...[SizedBox(width: 8 * scale), logoTile(logo)]];
+      return LayoutBuilder(builder: (context, box) {
+        final lead = (icon != null ? iconW : 0.0) + lineWidth(r.$1, labelStyle) + gap;
+        final valueW = pill ? lineWidth(r.$2, pillStyle) + 2 * pillPad : lineWidth(r.$2, valueStyle);
+        if (lead + valueW + images.length * logoW <= box.maxWidth) {
+          return Padding(
+            padding: EdgeInsets.symmetric(vertical: images.isEmpty ? 7 * scale : 6 * scale),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                ...leading,
+                Text(r.$1, style: labelStyle),
+                SizedBox(width: gap),
+                Expanded(child: Align(alignment: Alignment.centerRight, child: value)),
+                ...tiles,
+              ],
+            ),
+          );
+        }
+        // No room beside the label: the value goes under it, whole words only (a name squeezed beside a logo once
+        // broke letter by letter). Logos stay on the label's line while they fit there
+        final besideLabel = lead + images.length * logoW <= box.maxWidth;
+        return Padding(
+          padding: EdgeInsets.symmetric(vertical: 7 * scale),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [...leading, Expanded(child: Text(r.$1, style: labelStyle)), if (besideLabel) ...tiles],
               ),
+              if (!besideLabel && images.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: 6 * scale),
+                  child: Wrap(alignment: WrapAlignment.end, spacing: 8 * scale, runSpacing: 6 * scale, children: [for (final logo in images) logoTile(logo)]),
+                ),
+              SizedBox(height: 4 * scale),
+              Align(alignment: Alignment.centerRight, child: value),
             ],
-          ],
-        ),
-      );
+          ),
+        );
+      });
     }
 
     return AppCard(
@@ -1248,9 +1326,11 @@ class HikkaSearchPill extends StatelessWidget {
           borderRadius: r,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: SizedBox(
+          child: AppHover(
+            radius: r,
+            child: SizedBox(
             height: math.max(44 * scale, AppPlatform.isMobile ? AppPlatform.touchTarget : 0.0),
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14 * scale),
@@ -1261,6 +1341,7 @@ class HikkaSearchPill extends StatelessWidget {
                   Expanded(child: Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: hikkaStyle(14 * scale, color: uiTheme.textMuted))),
                 ],
               ),
+            ),
             ),
           ),
         ),
@@ -1369,7 +1450,8 @@ class _HikkaSearchFieldState extends State<HikkaSearchField> {
                   widget.controller.clear();
                   widget.onChanged('');
                 },
-                child: SizedBox.square(dimension: h - 4 * scale, child: Center(child: LineIconView(LineIcon.close, size: 18 * scale, color: uiTheme.textMuted))),
+                hoverColor: Colors.transparent,
+                child: AppHover(circle: true, child: SizedBox.square(dimension: h - 4 * scale, child: Center(child: LineIconView(LineIcon.close, size: 18 * scale, color: uiTheme.textMuted)))),
               ),
             ),
         ],

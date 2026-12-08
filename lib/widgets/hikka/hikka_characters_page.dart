@@ -121,6 +121,7 @@ class _HikkaCharactersPageState extends State<HikkaCharactersPage> {
     if (widget.search != null) return grid;
     // Search is a nested header: pinned at the top, hides with scrolling (as in the catalog)
     return HikkaCollapsingHeader(
+      maxWidth: HikkaLayout.maxContent(scale),
       header: HikkaSearchBar(scale: scale, controller: _search, hint: 'Пошук персонажа за іменем…', onChanged: _onQuery),
       body: grid,
     );

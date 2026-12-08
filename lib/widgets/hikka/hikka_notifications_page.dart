@@ -19,6 +19,7 @@ import 'hikka_common.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_watch_dialogs.dart';
 import '../settings_kit.dart';
+import '../app_hover.dart';
 
 /// Notifications: new episodes of titles you are watching, in the dub (or subtitles) you chose for them.
 /// The source is the Mikai releases feed; a tap opens the title page.
@@ -157,12 +158,12 @@ class _HikkaNotificationsPageState extends State<HikkaNotificationsPage> {
       key: ValueKey('alert-${a.id}'),
       splashColor: Colors.transparent,
       highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-      hoverColor: uiTheme.hoverOverlay,
+      hoverColor: Colors.transparent,
       onTap: () => _open(a),
       onTapDown: (d) => _lastTap = d.globalPosition,
       onLongPress: () => unawaited(_actions(a, _lastTap)),
       onSecondaryTapUp: (d) => unawaited(_actions(a, d.globalPosition)),
-      child: Padding(
+      child: AppHover(child: Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: 9 * scale),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,7 +216,7 @@ class _HikkaNotificationsPageState extends State<HikkaNotificationsPage> {
               ),
           ],
         ),
-      ),
+      )),
     );
   }
 
@@ -305,8 +306,8 @@ class _HikkaNotificationsPageState extends State<HikkaNotificationsPage> {
                     borderRadius: uiTheme.borderRadius(8 * scale),
                     splashColor: Colors.transparent,
                     highlightColor: uiTheme.touchHighlight,
-                    hoverColor: uiTheme.hoverOverlay,
-                    child: Padding(
+                    hoverColor: Colors.transparent,
+                    child: AppHover(radius: uiTheme.borderRadius(8 * scale), child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: 6 * scale, vertical: 10 * scale),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -316,7 +317,7 @@ class _HikkaNotificationsPageState extends State<HikkaNotificationsPage> {
                           Text('Прочитати все', style: hikkaStyle(13.5 * scale, color: AppTones.plateText)),
                         ],
                       ),
-                    ),
+                    )),
                   ),
                 ),
             ],

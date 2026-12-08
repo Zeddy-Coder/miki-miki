@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -185,12 +186,14 @@ class _HikkaPagedListState<T> extends State<HikkaPagedList<T>> {
     return LayoutBuilder(
       builder: (context, box) {
         final crossAxisExtent = box.maxWidth;
+        // The cards stand in the page's column, inside its padding, as the content of `HikkaPageFrame` does
+        final side = HikkaLayout.columnSide(crossAxisExtent, scale, pad);
+        final width = math.max(0.0, crossAxisExtent - side * 2);
         // One column on a phone and in a narrow window, two or more when cards are not stretched unnecessarily
-        final width = (crossAxisExtent - pad * 2).clamp(0.0, HikkaLayout.maxContentWidth);
         final maxW = widget.maxCardWidth * (AppPlatform.isMobile ? 1.0 : scale);
         final columns = ((width + gap) / (maxW + gap)).floor().clamp(1, 3);
-        final side = ((crossAxisExtent - width) / 2).clamp(pad, double.infinity);
         final items = pager.items;
+        final header = widget.header;
         return AppScrollbar(
           scale: scale,
           controller: _controller,
@@ -199,7 +202,8 @@ class _HikkaPagedListState<T> extends State<HikkaPagedList<T>> {
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: AppHeaderInset.of(context))), // room under the overlay header
-              if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+              // The header keeps its own page padding: only the margin around the column is added to it
+              if (header != null) SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: side - pad), child: header)),
               if (items.isEmpty)
                 SliverToBoxAdapter(child: body)
               else

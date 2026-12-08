@@ -343,6 +343,133 @@ void main() {
       expect(r.glsl.last, ['change-list', 'glsl-shaders', 'clr', '']);
     });
 
+    test('повтори кадрів: фільтр стає перед шейдерами разом із ними й знімається разом з ними', () async {
+      final r = Rig();
+      List<List<String>> vf() => r.commands.where((c) => c.first == 'vf').toList();
+      await r.controller.setMode(Anime4kMode.a);
+      expect(vf(), Anime4kService.dedupAdd, reason: 'шейдери застосовано — фільтр додано');
+      expect(r.controller.dedupOn, isTrue);
+      // MediaCodec's nv12 is converted by mpv itself first: lavfi has no `scale` to do it on Android
+      expect(Anime4kService.dedupAdd, [
+        ['vf', 'add', '@a4kfmt:format=fmt=yuv420p'],
+        ['vf', 'add', '@a4kdedup:lavfi=[mpdecimate=hi=256:lo=128:frac=0.33:max=2]'],
+      ]);
+
+      await r.controller.setQuality(Anime4kQuality.hq);
+      expect(vf(), hasLength(2), reason: 'інша якість — ті самі фільтри, без повторного додавання');
+
+      await r.controller.setSuspended(true);
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupRemove, reason: 'у малому вікні шейдерів немає — і фільтр ні до чого');
+      final removedAt = r.commands.lastIndexOf(Anime4kService.dedupRemove.last);
+      expect(r.commands.indexWhere((c) => c.length > 2 && c[2] == 'clr'), greaterThan(removedAt), reason: 'спершу фільтр, потім шейдери');
+      await r.controller.setSuspended(false);
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupAdd);
+
+      await r.controller.disable();
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupRemove);
+      expect(r.controller.dedupOn, isFalse);
+    });
+
+    test('повтори кадрів вимкнено в налаштуваннях: фільтра немає; configure змінює лише його', () async {
+      final r = Rig();
+      List<List<String>> vf() => r.commands.where((c) => c.first == 'vf').toList();
+      await r.controller.configure(enabled: true, mode: Anime4kMode.a, quality: Anime4kQuality.fast, skipHeight: 0, dedup: false);
+      expect(vf(), isEmpty);
+      expect(StorageService.getAnime4kDedup(), isFalse);
+      final shaders = r.glsl.length;
+
+      await r.controller.configure(enabled: true, mode: Anime4kMode.a, quality: Anime4kQuality.fast, skipHeight: 0, dedup: true);
+      expect(vf(), Anime4kService.dedupAdd);
+      expect(r.glsl.length, shaders, reason: 'шейдери не перезастосовуються');
+      expect(r.osd.where((m) => m.title == 'Anime4K').length, 1, reason: 'без зайвого сповіщення');
+      await r.controller.configure(enabled: true, mode: Anime4kMode.a, quality: Anime4kQuality.fast, skipHeight: 0, dedup: false);
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupRemove);
+    });
+
+    test('mpv без фільтра повторів: Anime4K працює далі, фільтр більше не пробується', () async {
+      final r = Rig();
+      List<List<String>> vf() => r.commands.where((c) => c.first == 'vf').toList();
+      await r.controller.setMode(Anime4kMode.a);
+      r.controller.onEngineLog('error', "No such filter: 'mpdecimate'");
+      expect(r.controller.dedupMissing, isTrue);
+      expect(r.controller.dedupOn, isFalse);
+      expect(r.controller.enabled, isTrue, reason: 'самі шейдери не зачеплено');
+      expect(r.controller.error, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupRemove, reason: 'мітки прибрано зі списку mpv');
+
+      await r.controller.setQuality(Anime4kQuality.hq);
+      expect(vf().where((c) => c[1] == 'add'), hasLength(2), reason: 'до перезапуску не пробує знову');
+      expect(Anime4kService.looksLikeDedupFailure('error', 'Disabling filter a4kdedup because it has failed.'), isTrue);
+      expect(Anime4kService.looksLikeDedupFailure('error', 'audio output failed'), isFalse);
+    });
+
+    test('відео відставало від звуку: повтори не відкидаються до наступного файлу, налаштування не змінюється', () async {
+      final r = Rig();
+      List<List<String>> vf() => r.commands.where((c) => c.first == 'vf').toList();
+      await r.controller.setMode(Anime4kMode.aa);
+      r.osd.clear();
+      final shaders = r.glsl.length;
+
+      await r.controller.holdDedup();
+      expect(r.controller.dedupHeld, isTrue);
+      expect(r.controller.dedupOn, isFalse);
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupRemove);
+      expect(r.controller.active, isTrue, reason: 'шейдери працюють далі');
+      expect(r.glsl.length, shaders, reason: 'ланцюжок не чіпали');
+      expect(r.controller.dedup, isTrue, reason: 'налаштування лишилось');
+      expect(StorageService.getAnime4kDedup(), isTrue);
+      expect(r.osd, isEmpty, reason: 'про це повідомляє плеєр');
+
+      // PiP and back: the filter does not come back for this file
+      await r.controller.setSuspended(true);
+      await r.controller.setSuspended(false);
+      expect(r.controller.dedupOn, isFalse);
+
+      // The next file: repeats are dropped again
+      r.controller.onFileChanged();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(r.controller.dedupHeld, isFalse);
+      expect(r.controller.dedupOn, isTrue);
+      expect(vf().sublist(vf().length - 2), Anime4kService.dedupAdd);
+    });
+
+    test('пристрій не встигав: Anime4K відпочиває до наступного файлу або до вибору режиму', () async {
+      final r = Rig();
+      await r.controller.setMode(Anime4kMode.aa);
+      r.osd.clear();
+
+      await r.controller.rest();
+      expect(r.controller.resting, isTrue);
+      expect(r.controller.active, isFalse);
+      expect(r.controller.enabled, isTrue, reason: 'налаштування не змінюється');
+      expect(StorageService.getAnime4kEnabled(), isTrue);
+      expect(r.glsl.last[2], 'clr');
+      expect(r.controller.dedupOn, isFalse);
+      expect(r.controller.summary, 'Призупинено');
+      expect(r.osd, isEmpty, reason: 'про це повідомляє плеєр');
+
+      // PiP and back: still resting
+      await r.controller.setSuspended(true);
+      await r.controller.setSuspended(false);
+      expect(r.controller.active, isFalse);
+
+      // A mode chosen by hand brings it back at once
+      await r.controller.setMode(Anime4kMode.a);
+      expect(r.controller.resting, isFalse);
+      expect(r.controller.active, isTrue);
+      expect(r.lastChain, Anime4kService.chain(Anime4kMode.a, Anime4kQuality.fast));
+
+      // And the next file does too
+      await r.controller.rest();
+      final before = r.glsl.length;
+      r.controller.onFileChanged();
+      await settled(r, before + 1);
+      expect(r.controller.active, isTrue);
+      expect(r.controller.dedupOn, isTrue);
+      expect(r.lastChain, Anime4kService.chain(Anime4kMode.a, Anime4kQuality.fast));
+    });
+
     test('сторонні помилки в логах не вимикають Anime4K', () async {
       final r = Rig();
       await r.controller.setMode(Anime4kMode.a);

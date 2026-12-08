@@ -10,6 +10,7 @@ import 'app_tones.dart';
 import 'app_ui_kit.dart' show onAccent;
 import 'line_icons.dart';
 import 'settings_kit.dart' show SettingsFont;
+import 'app_hover.dart';
 
 /// Building blocks of the new design shared by the main tabs and their windows: flat rows with line icons,
 /// group captions, soft plates, sheets (a bottom sheet on a phone, a window on a PC), drop-down menus
@@ -133,8 +134,8 @@ class AppLineRow extends StatelessWidget {
         onTap: onTap,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-        hoverColor: uiTheme.hoverOverlay,
-        child: content,
+        hoverColor: Colors.transparent,
+        child: AppHover(child: content),
       ),
     );
   }
@@ -239,8 +240,8 @@ class AppMediaRow extends StatelessWidget {
         onSecondaryTapUp: onSecondaryTap == null ? null : (d) => onSecondaryTap!(d.globalPosition),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-        hoverColor: uiTheme.hoverOverlay,
-        child: content,
+        hoverColor: Colors.transparent,
+        child: AppHover(child: content),
       ),
     );
   }
@@ -312,15 +313,15 @@ class AppPlate extends StatelessWidget {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: SizedBox(
+          child: AppHover(shape: shape, child: SizedBox(
             height: height * scale,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: (expand ? 4 : 13) * scale),
               child: row,
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -359,9 +360,11 @@ class AppPillTab extends StatelessWidget {
           customBorder: shape,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
+          hoverColor: Colors.transparent,
           onTap: onTap,
-          child: SizedBox(
+          child: AppHover(
+            shape: shape,
+            child: SizedBox(
             height: 36 * scale,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 14 * scale),
@@ -377,6 +380,7 @@ class AppPillTab extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -401,10 +405,11 @@ class AppSheetClose extends StatelessWidget {
           child: InkResponse(
             radius: 22 * scale,
             onTap: () => Navigator.of(context).pop(),
-            child: SizedBox.square(
+            hoverColor: Colors.transparent,
+            child: AppHover(circle: true, child: SizedBox.square(
               dimension: 44 * scale,
               child: Center(child: LineIconView(LineIcon.close, size: 20 * scale, color: uiTheme.textDarkMuted)),
-            ),
+            )),
           ),
         ),
       );
@@ -587,8 +592,8 @@ class AppCheckRow extends StatelessWidget {
         onTap: onTap,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-        hoverColor: uiTheme.hoverOverlay,
-        child: ConstrainedBox(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: minHeight * scale),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: padH * scale, vertical: 8 * scale),
@@ -616,7 +621,7 @@ class AppCheckRow extends StatelessWidget {
               ],
             ),
           ),
-        ),
+        )),
       ),
     );
   }
@@ -824,8 +829,8 @@ class _MenuTile<T> extends StatelessWidget {
           onTap: () => Navigator.of(context).pop(e.value),
           splashColor: Colors.transparent,
           highlightColor: uiTheme.isLight ? Colors.black.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.07),
-          hoverColor: uiTheme.hoverOverlay,
-          child: SizedBox(
+          hoverColor: Colors.transparent,
+          child: AppHover(child: SizedBox(
             height: (withIcons ? 46 : 44) * s,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: 16 * s),
@@ -844,7 +849,7 @@ class _MenuTile<T> extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          )),
         ),
       );
     }
@@ -917,14 +922,14 @@ Future<bool> showAppConfirm(
               customBorder: shape,
               splashColor: Colors.transparent,
               highlightColor: uiTheme.touchHighlight,
-              hoverColor: uiTheme.hoverOverlay,
+              hoverColor: Colors.transparent,
               onTap: () => Navigator.of(ctx).pop(primary),
-              child: SizedBox(
+              child: AppHover(shape: shape, child: SizedBox(
                 height: 44 * s,
                 child: Center(
                   child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _text(14.5 * s, color: fg, weight: primary ? FontWeight.w700 : FontWeight.normal)),
                 ),
-              ),
+              )),
             ),
           ),
         );

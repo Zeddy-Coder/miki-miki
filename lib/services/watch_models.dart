@@ -355,21 +355,25 @@ class ContinuePoint {
   const ContinuePoint(this.index, this.epKey, {this.started = false, this.allWatched = false});
 }
 
+final RegExp _plainEpisodeKey = RegExp(r'^(\d+)(?:~\d+)?$');
+
+/// Whether the person's Hikka list counts episode [key] (at [index] of the variant's list) as watched, by how many
+/// episodes it marks watched ([hikkaEpisodes]; watched on the site or another device). Episodes with plain numbers go
+/// by number (a dub may not have all episodes in a row), the rest (seasonal, fractional, without a number) by order.
+/// One rule for the title page, the continue point and the player's episode panel
+bool seenOnHikka(String key, int index, int hikkaEpisodes) {
+  if (hikkaEpisodes <= 0) return false;
+  final m = _plainEpisodeKey.firstMatch(key);
+  return m != null ? int.parse(m.group(1)!) <= hikkaEpisodes : index < hikkaEpisodes;
+}
+
 /// Which episode to offer: the last opened (if already watched, the next), otherwise the first unwatched.
 /// [keys] are the variant's episode keys ([episodeKeysOf]). [hikkaEpisodes] is how many episodes are marked watched on Hikka:
-/// they count as watched even without history in the app (watched on the site or another device).
+/// they count as watched even without history in the app ([seenOnHikka]).
 ContinuePoint continuePoint(List<String> keys, Set<String> watched, String? lastKey, {int hikkaEpisodes = 0}) {
   if (keys.isEmpty) return const ContinuePoint(0, '');
   final upTo = hikkaEpisodes.clamp(0, keys.length);
-  final plain = RegExp(r'^(\d+)(?:~\d+)?$');
-  // Episodes with plain numbers count as watched by number (a dub may not have all episodes in a row), the rest
-  // (seasonal, fractional, without a number) by order
-  bool seen(int i) {
-    if (watched.contains(keys[i])) return true;
-    final m = plain.firstMatch(keys[i]);
-    if (m != null) return int.parse(m.group(1)!) <= hikkaEpisodes;
-    return i < upTo;
-  }
+  bool seen(int i) => watched.contains(keys[i]) || seenOnHikka(keys[i], i, hikkaEpisodes);
   final li = lastKey == null ? -1 : keys.indexOf(lastKey);
   if (li >= 0) {
     if (seen(li)) {

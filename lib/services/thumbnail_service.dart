@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../constants/app_identity.dart';
+import 'mpv_engines.dart';
 
 /// Video thumbnails: a disk cache + background frame generation for files
 /// that have no thumbnail yet.
@@ -210,6 +211,7 @@ class ThumbnailService {
         logLevel: MPVLogLevel.error,
       ),
     );
+    MpvEngines.track(player);
     try {
       final controller = VideoController(
         player,
@@ -260,6 +262,7 @@ class ThumbnailService {
       }
       return null;
     } finally {
+      unawaited(MpvEngines.release(player));
       await player.dispose();
     }
   }

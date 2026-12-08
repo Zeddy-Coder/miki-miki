@@ -8,6 +8,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/models/source_models.dart';
 import 'package:miki_miki/services/downloads/download_models.dart';
+import 'package:miki_miki/services/playback_clock.dart';
+import 'package:miki_miki/services/remote_playback.dart';
 import 'package:miki_miki/services/skips/aniskip.dart';
 import 'package:miki_miki/services/skips/audio_print.dart';
 import 'package:miki_miki/services/skips/skip_align.dart';
@@ -258,6 +260,34 @@ void main() {
       expect(pickVersions([op(1, 91, 1420, 'a'), op(1, 91, 1450, 'b')], 1452, expected: 30).single.id, 'a');
     });
 
+    test('a short "opening" at the very start of a full episode is a cold open: «Заставка», a button without the song', () {
+      // Black Clover S2 1 on AniSkip: "op" 0:00–1:07 over the backstory prologue, on a version of our very length
+      final p = alignSkips('k', [op(0, 67, 1430), ed(1340, 1430, 1430)], 1430);
+      final z = stampOf(p, ChapterType.prologue)!;
+      expect((z.start, z.end, z.name, z.exact), (0.0, 67.0, 'Заставка', false), reason: 'never skipped by itself');
+      expect(stampOf(p, ChapterType.opening), isNull);
+      expect(p!.exact, isFalse, reason: 'so the start is listened to, though the version is ours');
+      expect(p.opBase, isNull, reason: '"the opening started here" at the real one would move every time by the cold open');
+      expect(stampOf(p, ChapterType.ending)!.exact, isTrue, reason: 'the rest of the base is trusted as before');
+      expect(describePlan(p), startsWith('Заставка 0:00–1:07 (закороткий «опенінґ» бази), Ендінґ 22:20–23:50'));
+      // The player offers «Пропустити заставку», and the opening's song card does not come up over it
+      final chapters = chaptersFromTimestamps(p.stamps, const Duration(seconds: 1430));
+      expect(chapters.first.title, 'Заставка');
+      expect(chapters.first.autoSkip, isFalse);
+      expect(ChapterMath.isSkippable(chapters.first), isTrue);
+      expect(ChapterMath.songKindOf(chapters.first), isNull);
+      expect(ChapterMath.songStateAt(chapters, const Duration(seconds: 24), const Duration(seconds: 1430)), -1);
+    });
+
+    test('not doubtful: a full opening at the start, a short stretch further in, a short series, an ending', () {
+      expect(stampOf(alignSkips('k', [op(0, 89, 1430)], 1430), ChapterType.opening)!.exact, isTrue);
+      expect(stampOf(alignSkips('k', [op(120, 187, 1430)], 1430), ChapterType.opening), isNotNull, reason: 'an opening marked in part');
+      expect(stampOf(alignSkips('k', [op(0, 40, 720)], 720), ChapterType.opening), isNotNull, reason: '12-minute series have short openings');
+      expect(doubtfulOpening(const AniSkipTime(SkipKind.mixedOp, 2, 60, 1420)), isTrue);
+      expect(doubtfulOpening(op(0, 75, 1420)), isFalse);
+      expect(doubtfulOpening(ed(0, 60, 1420)), isFalse);
+    });
+
     test('a measured opening tells the shift against the version it fits', () {
       final all = [op(3.221, 93.221, 1559.949, 'top'), op(116.748, 206.748, 1510.092, 'near')];
       final s = shiftFromOpening(all, 1540, 144.7, 90.1);
@@ -320,6 +350,15 @@ void main() {
       expect((e.hasOp, e.opStart, e.opEnd, e.intro), (true, 27.9, 117.9, 8.0));
       expect(p.listened('hikka:a', g), ['3']);
       expect(p.episode('hikka:a', g, '4'), isNull);
+
+      // The ending is heard later, apart: it joins what the start told
+      final box = <String, dynamic>{};
+      final q = memory(box);
+      q.saveEpisode('hikka:a', g, '3', const EpisodeListen(opStart: 27.9, opEnd: 117.9, intro: 8.0));
+      q.saveEpisode('hikka:a', g, '3', const EpisodeListen(edStart: 1335, edEnd: 1405));
+      final both = memory(box).episode('hikka:a', g, '3')!;
+      expect((both.hasOp, both.opStart, both.intro, both.hasEd, both.edStart, both.edEnd), (true, 27.9, 8.0, true, 1335.0, 1405.0));
+      expect(e.hasEd, isFalse);
     });
   });
 
@@ -375,6 +414,53 @@ void main() {
       // Stretches that begin at different moments are not an intro
       h = listenRuns(const [PrintRun(0, 3, 6, 0.1)]);
       expect(h.intro, isNull);
+    });
+
+    test('pieces of one stretch split by a short break are one; a much worse piece beside it is other sound', () {
+      // «Іскри майбутнього», UA MAX 10↔11: the dub's intro, and the opening broken for 2.6 s at its title card
+      final h = listenRuns(const [PrintRun(80.6, 70.6, 70.5, 0.12), PrintRun(0, 0, 13.4, 0.02), PrintRun(65.6, 55.6, 12.5, 0.13)]);
+      expect(h.intro, 13.4);
+      expect(h.opening!.aStart, 65.6);
+      expect(h.opening!.bStart, closeTo(55.6, 1e-9));
+      expect(h.opening!.length, closeTo(85.5, 1e-9));
+      // Its ending: the credits and, after a 3.8 s break, the distributor's logo; the song's first bars under the last
+      // scene's talk match far worse and stay out (the scene is not skipped)
+      final ed = listenEnding(const [
+        PrintRun(1368.9, 1368.9, 61.5, 0.09),
+        PrintRun(1357.5, 1357.8, 10.9, 0.19),
+        PrintRun(1434.2, 1434.2, 4.0, 0.06),
+        PrintRun(1352.7, 1352.7, 4.9, 0.24),
+        PrintRun(1342.8, 1342.8, 4.7, 0.35),
+      ])!;
+      expect(ed.aStart, 1368.9);
+      expect(ed.aEnd, closeTo(1438.2, 1e-9));
+      expect(ed.ber, closeTo((0.09 * 61.5 + 0.06 * 4.0) / 65.5, 1e-9));
+      // Another alignment, or too long a break: apart
+      expect(joinRuns(const [PrintRun(10, 0, 30, 0.1), PrintRun(42, 30, 20, 0.1)]), hasLength(2), reason: 'aligned 2 s apart');
+      expect(joinRuns(const [PrintRun(10, 0, 30, 0.1), PrintRun(46, 36, 20, 0.1)]), hasLength(2), reason: 'a 6 s break');
+      // A piece that brings a third one within reach: all three
+      expect(joinRuns(const [PrintRun(0, 5, 40, 0.1), PrintRun(84, 89, 30, 0.1), PrintRun(43, 48, 38, 0.1)]).single.length, 114);
+      // Nothing of an ending's length: none
+      expect(listenEnding(const [PrintRun(1400, 1400, 12, 0.1)]), isNull);
+    });
+
+    test('the ending in two episodes\' last minutes, the dub reading its credits over it', () {
+      final song = music(3, 70);
+      Float64List over(Float64List a, Float64List voice, double at) {
+        final out = Float64List.fromList(a);
+        for (var i = 0; i < voice.length; i++) {
+          out[(at * printRate).round() + i] += voice[i] * 1.6;
+        }
+        return out;
+      }
+
+      final a = audioPrint(pcmEpisode([speech(1, 35), over(song, speech(2, 3), 20), speech(3, 45)], noise: 1), offset: 1300);
+      final b = audioPrint(pcmEpisode([speech(4, 28), over(song, speech(5, 3), 20), speech(6, 52)], noise: 2, gain: 0.85), offset: 1310);
+      final ed = listenEnding(commonRuns(a, b))!;
+      expect(ed.aStart, closeTo(1335, 0.3));
+      expect(ed.bStart, closeTo(1338, 0.3));
+      expect(ed.length, closeTo(70, 0.6));
+      expect(listenEnding(commonRuns(a, audioPrint(pcmEpisode([speech(7, 150)], noise: 3)))), isNull, reason: 'another ending: none');
     });
 
     test('a fingerprint survives the disk', () {

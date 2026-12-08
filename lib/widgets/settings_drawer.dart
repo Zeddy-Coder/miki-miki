@@ -14,6 +14,7 @@ import '../services/playback_clock.dart';
 import '../services/skips/skip_align.dart';
 import '../services/songs/song_service.dart';
 import '../services/songs/theme_songs.dart';
+import '../services/mpv_reader.dart';
 import '../services/storage_service.dart';
 import '../services/ui_theme_service.dart';
 import '../utils/formatters.dart';
@@ -25,6 +26,7 @@ import 'design_kit.dart';
 import 'line_icons.dart';
 import 'player_kit.dart';
 import 'song_card.dart';
+import 'app_hover.dart';
 
 class SettingsDrawer extends StatelessWidget {
   final double scale;
@@ -222,8 +224,8 @@ class SettingsDrawer extends StatelessWidget {
         onTap: onBack,
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Padding(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Padding(
           padding: EdgeInsets.fromLTRB(12 * s, 6 * s, 16 * s, 4 * s),
           child: Row(
             children: [
@@ -232,7 +234,7 @@ class SettingsDrawer extends StatelessWidget {
               Flexible(child: text),
             ],
           ),
-        ),
+        )),
       ),
     );
   }
@@ -295,11 +297,12 @@ class SettingsDrawer extends StatelessWidget {
           radius: 26,
           highlightColor: uiTheme.hoverOverlay,
           splashColor: uiTheme.hoverOverlay,
-          child: SizedBox(
+          hoverColor: Colors.transparent,
+          child: AppHover(circle: true, child: SizedBox(
             width: 48,
             height: 48,
             child: Center(child: LineIconView(icon, size: icon == LineIcon.close ? 21 : 23, color: uiTheme.textSecondary)),
-          ),
+          )),
         ),
       ),
     );
@@ -471,11 +474,15 @@ class SettingsDrawer extends StatelessWidget {
                       child: GestureDetector(
                         key: ValueKey('chapter-song-${kind!.name}'),
                         onTap: () => onOpenSubDrawer('song-${kind.name}'),
-                        child: SongCover(
-                          url: songs!.art[kind]?.cover,
-                          size: (sheet ? 44 : 36) * scale,
-                          equalizer: current,
-                          playing: PlaybackClock.of(player).playing,
+                        child: AppHover(
+                          radius: BorderRadius.circular(8 * scale),
+                          cursor: SystemMouseCursors.click,
+                          child: SongCover(
+                            url: songs!.art[kind]?.cover,
+                            size: (sheet ? 44 : 36) * scale,
+                            equalizer: current,
+                            playing: PlaybackClock.of(player).playing,
+                          ),
                         ),
                       ),
                     ),
@@ -707,6 +714,11 @@ class SettingsDrawer extends StatelessWidget {
           onTap: () => a.setMode(m),
         ),
       if (a.enabled && a.skipped) _note('Пропущено: відео ${a.videoHeight}p не менше за поріг ${a.skipHeight}p (змінюється в налаштуваннях)'),
+      // The player's guard against the picture falling behind the sound (AvLagGuard)
+      if (a.enabled && a.resting)
+        _note('Призупинено до наступної серії: пристрій не встигав, і відео відставало від звуку. Оберіть режим, щоб увімкнути знову, або легший: A замість A+A, Fast замість HQ.')
+      else if (a.enabled && a.dedupHeld)
+        _note('До наступної серії повтори кадрів не відкидаються: на статичних кадрах процесор не встигав, і відео відставало від звуку.'),
       if (a.error != null) _note(a.error!, isError: true),
     ];
   }
@@ -733,25 +745,21 @@ class _AudioDelayRowState extends State<_AudioDelayRow> {
   @override
   void initState() {
     super.initState();
+    _ms = StorageService.getAudioDelay(widget.storeKey);
     _read();
   }
 
   Future<void> _read() async {
-    try {
-      final dynamic platform = widget.player.platform;
-      final raw = await platform?.getProperty('audio-delay');
-      final v = ((double.tryParse('$raw') ?? 0) * 1000).round();
-      if (mounted) setState(() => _ms = v);
-    } catch (_) {}
+    final raw = await MpvProps.get(widget.player, 'audio-delay');
+    if (raw == null) return; // the engine is busy: the work's stored value stays
+    final v = ((double.tryParse(raw) ?? 0) * 1000).round();
+    if (mounted) setState(() => _ms = v);
   }
 
   Future<void> _set(int ms) async {
     ms = ms.clamp(-_limitMs, _limitMs);
     setState(() => _ms = ms);
-    try {
-      final dynamic platform = widget.player.platform;
-      await platform?.setProperty('audio-delay', (ms / 1000).toStringAsFixed(3));
-    } catch (_) {}
+    MpvProps.set(widget.player, 'audio-delay', (ms / 1000).toStringAsFixed(3));
     StorageService.saveAudioDelay(widget.storeKey, ms);
   }
 
@@ -822,11 +830,11 @@ class _StepperRow extends StatelessWidget {
           onTap: a.$2,
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
-          child: SizedBox.square(
+          hoverColor: Colors.transparent,
+          child: AppHover(child: SizedBox.square(
             dimension: size,
             child: Center(child: LineIconView(icon, size: size * 0.5, color: enabled ? AppTones.plateText : AppTones.chevron)),
-          ),
+          )),
         ),
       ),
     );

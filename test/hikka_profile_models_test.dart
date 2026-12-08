@@ -59,6 +59,12 @@ void main() {
     expect(HikkaProfileText.watchTime(0), '0 хвилин');
     expect(HikkaProfileText.watchTime(45), '45 хвилин');
     expect(HikkaProfileText.watchTime(24 * 60 * 3 + 5 * 60 + 7), '3 дні 5 годин');
+    // The short form, for a number on the profile card
+    expect(HikkaProfileText.watchTimeShort(w.duration), '4 міс 29 дн');
+    expect(HikkaProfileText.watchTimeShort(0), '0 хв');
+    expect(HikkaProfileText.watchTimeShort(45), '45 хв');
+    expect(HikkaProfileText.watchTimeShort(24 * 60 * 3 + 5 * 60 + 7), '3 дн 5 год');
+    expect(HikkaProfileText.watchTimeShort(5 * 60 + 20), '5 год 20 хв');
   });
 
   test('активність: дні за порядком, від\'ємне відкидається', () {

@@ -12,6 +12,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioDeviceCallback
@@ -71,6 +72,9 @@ class MainActivity : FlutterActivity() {
     /** Посилання `miki://open/…`, з яким запустили застосунок (віддається Dart один раз) */
     private var pendingLink: String? = null
 
+    /** This activity's Flutter engine, numbered within the process ([MpvEngines]) */
+    private var engineNo = 0
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         pendingLink = mikiLink(intent)
@@ -96,6 +100,12 @@ class MainActivity : FlutterActivity() {
         // Downloads live in this activity's engine: when it closes for good they stop, and so does their notification
         if (isFinishing) DownloadService.stop(this)
         super.onDestroy()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        // From here on the mpv engines it opened and did not close are orphans for the next Flutter engine
+        MpvEngines.stop(engineNo)
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -239,6 +249,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        engineNo = MpvEngines.start()
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "miki_miki/system")
         channel = ch
         ch.setMethodCallHandler { call, result ->
@@ -263,6 +274,25 @@ class MainActivity : FlutterActivity() {
                     if (call.argument<Boolean>("enabled") == true) requestAudioFocus() else abandonAudioFocus()
                     result.success(hasFocus)
                 }
+                // Landscape either way round by the sensor, even with the system's auto-rotate off (as video apps do).
+                // Flutter's landscapeLeft + landscapeRight is USER_LANDSCAPE, which keeps to that lock: the screen did
+                // not turn over with the phone, Android only offered its rotate button in the corner
+                "sensorLandscape" -> {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    result.success(null)
+                }
+                // Back on the home screen leaves the app as Home does (Android 12+ does so itself for a root screen):
+                // finishing the activity took the Flutter engine along while the process stayed
+                "moveToBack" -> result.success(moveTaskToBack(true))
+                "mpvOpened" -> {
+                    call.argument<Number>("handle")?.let { MpvEngines.opened(it.toLong(), engineNo) }
+                    result.success(null)
+                }
+                "mpvClosed" -> {
+                    call.argument<Number>("handle")?.let { MpvEngines.closed(it.toLong()) }
+                    result.success(null)
+                }
+                "mpvOrphans" -> result.success(mapOf("engine" to engineNo, "orphans" to MpvEngines.orphans()))
                 "getBrightness" -> result.success(currentBrightness())
                 "setBrightness" -> {
                     setBrightness(call.argument<Double>("value") ?: 0.5)
@@ -763,12 +793,12 @@ class MainActivity : FlutterActivity() {
     /**
      * How this app's recent processes ended (Android 11+), the ones after [since] (ms): the reason, the signal or
      * status, the system's note, the memory, and for a native crash or a freeze the raw trace (the tombstone or the
-     * ANR text, at most 512 KB) — the log tells why the app went down last time. Read-only.
+     * ANR text, at most 2 MB) — the log tells why the app went down last time. Read-only.
      */
     private fun exits(since: Long): List<Map<String, Any?>> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
         val list = try {
-            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getHistoricalProcessExitReasons(packageName, 0, 8)
+            (getSystemService(ACTIVITY_SERVICE) as ActivityManager).getHistoricalProcessExitReasons(packageName, 0, 16)
         } catch (_: Exception) {
             return emptyList()
         }
@@ -794,7 +824,8 @@ class MainActivity : FlutterActivity() {
         e.traceInputStream?.use { input ->
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(16 * 1024)
-            val cap = 512 * 1024
+            // A tombstone's memory map alone takes hundreds of KB: the fault address must be found in it
+            val cap = 2 * 1024 * 1024
             while (out.size() < cap) {
                 val n = input.read(buf, 0, minOf(buf.size, cap - out.size()))
                 if (n <= 0) break

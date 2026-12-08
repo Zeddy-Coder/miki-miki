@@ -12,6 +12,7 @@ import '../app_ui_kit.dart';
 import 'hikka_account_ui.dart';
 import 'hikka_common.dart';
 import 'hikka_list_sheet.dart';
+import '../app_hover.dart';
 
 const Color _errorColor = Color(0xFFE57373);
 
@@ -144,9 +145,9 @@ class _HikkaMyListBarState extends State<HikkaMyListBar> {
                                 customBorder: shape,
                                 splashColor: Colors.transparent,
                                 highlightColor: uiTheme.touchHighlight,
-                                hoverColor: uiTheme.hoverOverlay,
+                                hoverColor: Colors.transparent,
                                 onTap: open,
-                                child: SizedBox(
+                                child: AppHover(shape: shape, child: SizedBox(
                                   width: size,
                                   height: size,
                                   child: Center(
@@ -159,7 +160,7 @@ class _HikkaMyListBarState extends State<HikkaMyListBar> {
                                       ),
                                     ),
                                   ),
-                                ),
+                                )),
                               ),
                             ),
                             if (badge != null)

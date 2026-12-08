@@ -1,6 +1,8 @@
 // A preview of the player in the new style with a real video frame: for comparing with the concept П1–П6.
 // Not a check: it runs only with PREVIEW=1 and writes test/preview/player_*.png
 // (PREVIEW=1 flutter test --update-goldens test/player_preview_test.dart).
+// RADIUS=Без|XS|SM|MD|LG|XL sets the rounding setting, TAG adds a suffix to the file names, OSD=1 puts a volume toast
+// on П1.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -26,6 +28,12 @@ import 'support/remote_fakes.dart';
 
 const String frames = '/tmp/concept/player/img';
 final bool kPreview = Platform.environment['PREVIEW'] == '1';
+final String _tag = Platform.environment['TAG'] ?? '';
+final String? _radius = Platform.environment['RADIUS'];
+final bool _osd = Platform.environment['OSD'] == '1';
+
+/// The golden's path with [_tag] before the extension
+String _out(String name) => 'preview/$name$_tag.png';
 
 Future<ByteData> _bytes(String path) async => ByteData.sublistView(Uint8List.fromList(await File(path).readAsBytes()));
 
@@ -58,6 +66,11 @@ class _Vol extends ValueNotifier<VolumeState> {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(_fonts);
+  setUp(() {
+    final radius = _radius;
+    if (radius != null) uiTheme.setRadiusKey(radius);
+  });
+  tearDown(() => uiTheme.setRadiusKey('MD'));
 
   late MemoryImage frame;
   late MemoryImage frameWide;
@@ -184,11 +197,17 @@ void main() {
       video(frame),
       SkipButton(touch: true, scale: AppPlatform.mobileScale, showControls: true, player: c.fakePlayer, chapters: _chapters, dismissedChapterStartTime: null),
       phoneControls(c),
+      if (_osd)
+        OsdToast(
+          scale: AppPlatform.mobileScale,
+          message: ValueNotifier(const OsdMessage(icon: Symbols.volume_up_rounded, title: 'Гучність', detail: '65%', progress: 0.65)),
+          topInset: landPad.top,
+        ),
     ]));
     // "Пропустити опенінг" is offered in the first 15 s of the opening
     c.fakePlayer.tickPosition(const Duration(seconds: 8));
     await decode(tester, [frame]);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/player_p1.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(_out('player_p1')));
 
     // П2: the settings sheet on the right (site episodes: "Якість" first)
     c = controller();
@@ -201,7 +220,7 @@ void main() {
       MobileSheetFrame(open: true, onDismiss: () {}, child: drawer(c, sheet: true, scale: AppPlatform.mobileScale, rig: rig)),
     ]));
     await decode(tester, [frame]);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/player_p2.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(_out('player_p2')));
 
     // П3: "Перегляд" (episodes 1–5 watched, the 6th playing)
     for (var i = 1; i <= 5; i++) {
@@ -233,7 +252,7 @@ void main() {
       ),
     ]));
     await decode(tester, [frame]);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/player_p3.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(_out('player_p3')));
     rig.driver.stop();
 
     // П4: portrait, the video in the middle
@@ -243,7 +262,7 @@ void main() {
       phoneControls(c),
     ]));
     await decode(tester, [frame]);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/player_p4.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(_out('player_p4')));
   });
 
   testWidgets('П5–П6: ПК', (tester) async {
@@ -335,7 +354,7 @@ void main() {
     final bar = tester.getRect(find.byKey(const ValueKey('dock-time')));
     await mouse.moveTo(Offset(24 + (1232 - 24) * 0.36, bar.top - 30));
     await tester.pump(const Duration(milliseconds: 400));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/player_p5.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(_out('player_p5')));
     await mouse.moveTo(const Offset(640, 300));
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -343,7 +362,7 @@ void main() {
     osd.value = const OsdMessage(icon: Symbols.volume_up_rounded, title: 'Гучність', detail: '65%', progress: 0.65);
     await tester.pumpWidget(desktop(menu: 'settings'));
     await decode(tester, [frameWide]);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('preview/player_p6.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(_out('player_p6')));
     await mouse.removePointer();
   });
 }

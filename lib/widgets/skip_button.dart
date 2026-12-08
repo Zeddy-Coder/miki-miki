@@ -9,6 +9,7 @@ import 'app_animation_kit.dart';
 import 'app_dock_widgets.dart';
 import 'line_icons.dart';
 import 'player_kit.dart';
+import '../services/ui_theme_service.dart';
 
 class SkipButton extends StatefulWidget {
   final double scale;
@@ -137,7 +138,7 @@ class _SkipButtonState extends State<SkipButton> {
 
           // A dark plate over the video, always light on dark (whatever the app's theme), as the rest of the player
           final double h = touch ? 48.0 : 38 * scale;
-          final radius = BorderRadius.circular(h / 2);
+          final radius = BorderRadius.circular(uiTheme.roundRadius(h / 2));
           return AppPresence(
             visible: true,
             slide: const Offset(0.12, 0),

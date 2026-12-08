@@ -16,11 +16,18 @@ class MobileSheetFrame extends StatelessWidget {
   final VoidCallback onDismiss;
   final Widget child;
 
+  /// Drawn over the whole screen the page is on (its headers and the bottom navigation, the scrim over them too), not
+  /// within the page: a page under a floating header (the catalog under «Огляд») is shorter than the sheet, and the
+  /// sheet slid up under that header with its top. The frame stays in the page's tree ([OverlayPortal]): its state,
+  /// theme and the page's back handling are the page's
+  final bool overScreen;
+
   const MobileSheetFrame({
     super.key,
     required this.open,
     required this.onDismiss,
     required this.child,
+    this.overScreen = false,
   });
 
   /// The share of screen height the bottom sheet may take in portrait
@@ -31,6 +38,11 @@ class MobileSheetFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (overScreen && Overlay.maybeOf(context) != null) return _OverScreen(frame: this);
+    return _frame(context);
+  }
+
+  Widget _frame(BuildContext context) {
     final mq = MediaQuery.of(context);
     final size = mq.size;
     final pad = mq.padding;
@@ -137,6 +149,33 @@ class MobileSheetFrame extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [MobileSheetFrame.overScreen]: the frame in the screen's overlay, above the page's headers and navigation. It is
+/// there as long as the page is, as it was within the page: closed it draws nothing and lets touches through, and the
+/// sheet keeps its state between openings
+class _OverScreen extends StatefulWidget {
+  final MobileSheetFrame frame;
+  const _OverScreen({required this.frame});
+
+  @override
+  State<_OverScreen> createState() => _OverScreenState();
+}
+
+class _OverScreenState extends State<_OverScreen> {
+  // Shown before the portal is first built (it may not be shown during a build later)
+  final OverlayPortalController _portal = OverlayPortalController()..show();
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        left: 0,
+        top: 0,
+        child: OverlayPortal(
+          controller: _portal,
+          overlayChildBuilder: (context) => widget.frame._frame(context),
+          child: const SizedBox.shrink(),
+        ),
+      );
 }
 
 /// The bottom sheet's "handle": drag down to close

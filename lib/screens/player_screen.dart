@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import '../services/app_updater.dart';
 import '../services/episode_alerts.dart';
+import '../services/system_controls.dart';
 import '../services/hikka_nav.dart';
 import '../services/app_layers.dart';
 import '../services/video_zoom.dart';
@@ -15,6 +18,7 @@ import '../utils/platform_info.dart';
 import '../services/ui_theme_service.dart';
 import '../services/storage_service.dart';
 import '../services/player_state_controller.dart';
+import '../services/cursor_hide_timer.dart';
 import '../services/keyboard_shortcuts.dart';
 import '../services/remote_playback.dart';
 import '../widgets/app_animation_kit.dart';
@@ -72,6 +76,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   double get _playerWidth => _playerSize.width;
   final GlobalKey _settingsKey = GlobalKey();
 
+  /// A PC: the cursor hides over a playing video when the mouse rests (the panels hidden, nothing open over the video)
+  late final CursorHideTimer _cursor = CursorHideTimer(
+    canHide: () =>
+        mounted &&
+        !state.showHome &&
+        state.player.state.playing &&
+        !state.showControls &&
+        !state.hoverHeld &&
+        state.activeDrawer == null &&
+        state.activeSidePanel == null &&
+        !state.showStatsOverlay,
+    onChanged: (_) {
+      if (mounted) setState(() {});
+    },
+  );
+
   @override
   void initState() {
     super.initState();
@@ -81,12 +101,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     WidgetsBinding.instance.addObserver(this);
   }
 
-  /// The app went to the background (not PiP): pause and save the position
+  /// The app went to the background (not PiP): pause, save the position, let the hardware decoder go; back on screen:
+  /// take the decoder again
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     if (AppPlatform.isMobile && lifecycle == AppLifecycleState.paused) state.onAppBackgrounded();
     // The app may sit in the background for days: also check for a new version on return
     if (lifecycle == AppLifecycleState.resumed) {
+      if (AppPlatform.isMobile) state.onAppForegrounded();
       AppUpdater.instance.check(auto: true);
       EpisodeAlerts.instance.check().then((_) {}, onError: (Object _) {});
     }
@@ -140,6 +162,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     _drawerScrollController.dispose();
     _logScrollController.dispose();
     _zoom.dispose();
+    _cursor.dispose();
     state.dispose();
     super.dispose();
   }
@@ -225,10 +248,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         // Closes the top layer (menu, panel, player → home); on home, first a catalog page,
-        // and when there is nothing to close, exit the app
+        // and when there is nothing to close, leave the app as Home does (it stays as it was)
         if (state.handleBack()) return;
         if (HomeHub.backHandler?.call() ?? false) return;
-        SystemNavigator.pop();
+        unawaited(SystemControls.leaveApp());
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle(
@@ -312,8 +335,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
               builder: (context) {
                 return MouseRegion(
                   key: _playerAreaKey,
-                  onHover: (ev) => state.pointerInZone(ev.localPosition.dy <= 90 * scale || ev.localPosition.dy >= _playerSize.height - 150 * scale),
-                  onExit: (_) => state.pointerInZone(false),
+                  cursor: _cursor.hidden ? SystemMouseCursors.none : MouseCursor.defer,
+                  onHover: (ev) {
+                    state.pointerInZone(ev.localPosition.dy <= 90 * scale || ev.localPosition.dy >= _playerSize.height - 150 * scale);
+                    _cursor.moved();
+                  },
+                  onExit: (_) {
+                    state.pointerInZone(false);
+                    _cursor.left();
+                  },
                   child: VideoViewport(
                     scale: scale,
                     controller: state.videoController,
@@ -349,6 +379,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         chapters: state.currentChapters,
                         songs: state.remote.songs?.current ?? _noSongs,
                         onOpen: (kind, key) => state.openSongDrawer(kind, key),
+                        onHover: (on) => state.hoverHold('song', on),
                       ),
                       RemoteStatusOverlay(
                         scale: scale,

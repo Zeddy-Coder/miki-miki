@@ -11,6 +11,7 @@ import '../app_animation_kit.dart';
 import '../line_icons.dart';
 import 'hikka_common.dart';
 import '../../utils/app_clock.dart';
+import '../app_hover.dart';
 
 /// A small counter with a line icon ("↑ 12", "💬 3"), all in grey
 class HikkaStat extends StatelessWidget {
@@ -152,8 +153,8 @@ class HikkaAuthorLine extends StatelessWidget {
                     borderRadius: uiTheme.borderRadius(14 * scale),
                     splashColor: Colors.transparent,
                     highlightColor: uiTheme.touchHighlight,
-                    hoverColor: uiTheme.hoverOverlay,
-                    child: Padding(padding: EdgeInsets.symmetric(vertical: 4 * scale), child: who),
+                    hoverColor: Colors.transparent,
+                    child: AppHover(radius: uiTheme.borderRadius(14 * scale), child: Padding(padding: EdgeInsets.symmetric(vertical: 4 * scale), child: who)),
                   ),
                 ),
         ),
@@ -207,8 +208,8 @@ class HikkaCollectionFanCard extends StatelessWidget {
           onTap: () => HikkaNav.instance.openCollection(c.reference, seed: c),
           splashColor: Colors.transparent,
           highlightColor: uiTheme.touchHighlight,
-          hoverColor: uiTheme.hoverOverlay,
-          child: Stack(
+          hoverColor: Colors.transparent,
+          child: AppHover(child: Stack(
             children: [
               // The first poster lies on top; the edge in the card's colour parts them
               for (int i = n - 1; i >= 0; i--)
@@ -260,7 +261,7 @@ class HikkaCollectionFanCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
+          )),
         ),
       ),
     );
@@ -292,8 +293,8 @@ class HikkaCollectionRow extends StatelessWidget {
         onTap: () => HikkaNav.instance.openCollection(c.reference, seed: c),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Padding(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Padding(
           padding: EdgeInsets.symmetric(horizontal: pad, vertical: 10 * scale),
           child: Row(
             children: [
@@ -346,7 +347,7 @@ class HikkaCollectionRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        )),
       ),
     );
   }
@@ -374,8 +375,8 @@ class HikkaArticleRow extends StatelessWidget {
         onTap: () => HikkaNav.instance.openArticle(a.slug, seed: a),
         splashColor: Colors.transparent,
         highlightColor: uiTheme.touchHighlight,
-        hoverColor: uiTheme.hoverOverlay,
-        child: Padding(
+        hoverColor: Colors.transparent,
+        child: AppHover(child: Padding(
           padding: EdgeInsets.symmetric(horizontal: pad, vertical: 10 * scale),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -412,7 +413,7 @@ class HikkaArticleRow extends StatelessWidget {
               ],
             ],
           ),
-        ),
+        )),
       ),
     );
   }

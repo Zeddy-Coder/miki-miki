@@ -35,6 +35,9 @@ abstract class RemoteEngine {
   Duration get position;
   Duration get duration;
 
+  /// How far the video is loaded (a position on its timeline)
+  Duration get buffer;
+
   /// The video is currently playing (not paused)
   bool get playing;
 
@@ -116,7 +119,9 @@ class RemoteDriver extends ChangeNotifier {
     this.errorGrace = const Duration(seconds: 6),
     this.skips,
     this.songs,
+    HikkaMyList? lists,
   }) : store = store ?? WatchStore.instance,
+       _listsOverride = lists,
        autoNext = autoNext ?? (() => StorageService.getAutoplayNext()),
        _subPriorities = subPriorities ?? (() => StorageService.getSubLangPriorities()),
        _readPosition = readPosition ?? StorageService.getPlaybackPosition,
@@ -132,6 +137,11 @@ class RemoteDriver extends ChangeNotifier {
 
   /// The songs of the episode's opening and ending (the card over the video, «Пісня» in the menu); null: none
   final SongService? songs;
+
+  /// The person's Hikka lists: the title's count of watched episodes marks the panel's episodes too
+  final HikkaMyList? _listsOverride;
+  HikkaMyList get _lists => _listsOverride ?? HikkaMyList.instance;
+  HikkaMyList? _listening;
 
   // ── Callbacks to the player controller ────────────────────────────────────────
 
@@ -285,6 +295,7 @@ class RemoteDriver extends ChangeNotifier {
     _session = launch.session;
     _title = launch.title;
     _hikka = launch.hikka;
+    _followHikkaList(launch.title.animeKey);
     _groupId = launch.group.id;
     _stickyHoster = null;
     _stickyHeight = null;
@@ -383,7 +394,52 @@ class RemoteDriver extends ChangeNotifier {
   int _hikkaSeen(String animeKey) {
     const prefix = 'hikka:';
     if (!animeKey.startsWith(prefix)) return 0;
-    return HikkaMyList.instance.cached(animeKey.substring(prefix.length))?.episodes ?? 0;
+    return _lists.cached(animeKey.substring(prefix.length))?.episodes ?? 0;
+  }
+
+  /// The queue's watched episodes (keys): the ones marked in the app and the ones the person's Hikka list counts as
+  /// watched (watched on the site or another device), by the title page's rule ([seenOnHikka]). The episode panel
+  /// marks them all
+  Set<String> watchedKeys() {
+    final s = _session;
+    if (s == null) return const {};
+    final local = store.watched(s.animeKey);
+    final h = _hikkaSeen(s.animeKey);
+    if (h <= 0) return local;
+    return {
+      ...local,
+      for (var i = 0; i < s.entries.length; i++)
+        if (seenOnHikka(s.entries[i].epKey, i, h)) s.entries[i].epKey,
+    };
+  }
+
+  /// Episode [i] of the queue is watched: in the app or by the Hikka list ([watchedKeys])
+  bool isWatched(int i) {
+    final s = _session;
+    if (s == null || i < 0 || i >= s.entries.length) return false;
+    final key = s.entries[i].epKey;
+    return store.isWatched(s.animeKey, key) || seenOnHikka(key, i, _hikkaSeen(s.animeKey));
+  }
+
+  /// A title from the Hikka catalog: the panel follows the person's list entry of it (its count of watched episodes)
+  /// and loads the entry when it is not known yet (the player opened from somewhere that had not asked for it)
+  void _followHikkaList(String animeKey) {
+    const prefix = 'hikka:';
+    if (!animeKey.startsWith(prefix)) return;
+    final lists = _lists;
+    if (!identical(_listening, lists)) {
+      _listening?.removeListener(_onHikkaList);
+      _listening = lists..addListener(_onHikkaList);
+    }
+    final slug = animeKey.substring(prefix.length);
+    if (!lists.signedIn || lists.knows(slug)) return;
+    unawaited(lists.entry(slug).then<void>((_) {
+      if (_session?.animeKey == animeKey) _changed();
+    }, onError: (Object e) => AppLog.d('hikka', 'запис списку для панелі серій не завантажено ($slug): $e')));
+  }
+
+  void _onHikkaList() {
+    if (_session?.animeKey.startsWith('hikka:') ?? false) _changed();
   }
 
   /// Switches dub / subtitles. The same episode (by number) opens from the same place; if the new variant
@@ -503,11 +559,12 @@ class RemoteDriver extends ChangeNotifier {
   /// Every few seconds while an episode plays (the list's progress of it follows without rebuilding the whole panel)
   final ValueNotifier<int> progress = ValueNotifier<int>(0);
 
-  /// Every few seconds: saves the position and marks the episode watched
+  /// Every few seconds: saves the position, marks the episode watched, tells the skips where the player is
   void tick() {
     if (!active || _phase != RemotePhase.playing) return;
     progress.value++;
     _savePosition();
+    skips?.progress(engine.position.inMilliseconds / 1000, engine.buffer.inMilliseconds / 1000);
     final e = entry;
     if (!_marked && e != null && episodeSeen(engine.position, engine.duration, _stamps, fraction: StorageService.getWatchedPercent() / 100, byEnding: StorageService.getWatchedByEnding())) {
       _markWatched(e);
@@ -599,6 +656,7 @@ class RemoteDriver extends ChangeNotifier {
     _cancelTimers();
     skips?.current.removeListener(_onPlan);
     songs?.current.removeListener(_changed);
+    _listening?.removeListener(_onHikkaList);
     progress.dispose();
     super.dispose();
   }
@@ -650,7 +708,7 @@ class RemoteDriver extends ChangeNotifier {
     final s = _session;
     if (s == null || i < 0 || i >= s.entries.length) return;
     final e = s.entries[i];
-    final value = !store.isWatched(s.animeKey, e.epKey);
+    final value = !isWatched(i); // an episode watched by the Hikka list loses the mark there too
     final total = _hikka?.total;
     final n = WatchMarks.hikkaNumber(number: e.episode.number, position: i + 1, allNumbers: s.entries.map((x) => x.episode.number), total: total);
     WatchMarks.set(store, s.animeKey, e.epKey, value, hikkaEpisode: n, total: total);

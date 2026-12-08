@@ -1,5 +1,6 @@
 // The song card over the video: in the song's first seconds and with the controls, not under a menu, a tap opens
 // «Пісня»; the menu: the song under the opening / ending in «Розділи», where to listen to it.
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/models/media_models.dart';
@@ -93,6 +94,94 @@ void main() {
       StorageService.saveShowThemeSongs(false);
       await pump(t, controls: true);
       expect(find.text('Yuusha'), findsNothing, reason: 'turned off in the settings');
+    });
+
+    testWidgets('a PC: under the cursor the card stays shown and in place while the controls hide', (t) async {
+      t.view.physicalSize = const Size(1280, 720);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final hovers = <bool>[];
+      var controls = true;
+      Future<void> build() async {
+        await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(children: [
+              SongCard(
+                scale: 1,
+                showControls: controls,
+                player: player,
+                chapters: chapters,
+                songs: songs,
+                onOpen: (kind, key) => opened.add(kind),
+                onHover: hovers.add,
+              ),
+            ]),
+          ),
+        ));
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump(const Duration(milliseconds: 300));
+      }
+
+      player.tickPosition(const Duration(seconds: 60)); // past the opening's first seconds: only with the controls
+      await build();
+      final where = t.getRect(find.text('Yuusha'));
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(1200, 700));
+      await mouse.moveTo(where.center);
+      await t.pump();
+      expect(hovers, [true], reason: 'the player is told to keep its panels');
+      controls = false;
+      await build();
+      expect(find.text('Yuusha'), findsOneWidget, reason: 'the panels hid, the card under the cursor did not');
+      expect(t.getRect(find.text('Yuusha')).top, where.top, reason: 'and it did not move away from the cursor');
+      await t.tap(find.text('Yuusha'));
+      expect(opened, [SongKind.op]);
+      await mouse.moveTo(const Offset(1200, 700));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(hovers, [true, false]);
+      expect(find.text('Yuusha'), findsNothing, reason: 'the cursor left: without the controls the card goes');
+    });
+
+    testWidgets('a PC: the card that goes away under the cursor lets the panels go too', (t) async {
+      t.view.physicalSize = const Size(1280, 720);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final hovers = <bool>[];
+      var hidden = false;
+      Future<void> build() async {
+        await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: Stack(children: [
+              SongCard(
+                scale: 1,
+                showControls: true,
+                hidden: hidden,
+                player: player,
+                chapters: chapters,
+                songs: songs,
+                onOpen: (kind, key) => opened.add(kind),
+                onHover: hovers.add,
+              ),
+            ]),
+          ),
+        ));
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump(const Duration(milliseconds: 300));
+      }
+
+      player.tickPosition(const Duration(seconds: 60));
+      await build();
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: t.getCenter(find.text('Yuusha')));
+      await t.pump();
+      expect(hovers, [true]);
+      hidden = true; // its menu opened over the video
+      await build();
+      expect(hovers, [true, false]);
     });
   });
 

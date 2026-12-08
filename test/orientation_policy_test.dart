@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/services/orientation_policy.dart';
+import 'package:miki_miki/services/system_controls.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const landscape = [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
   const portrait = [DeviceOrientation.portraitUp];
 
@@ -113,5 +115,56 @@ void main() {
     expect(PlayerOrientation.parse('portrait'), PlayerOrientation.portrait);
     expect(PlayerOrientation.parse('щось'), PlayerOrientation.landscape);
     expect(PlayerOrientation.parse(null), PlayerOrientation.landscape);
+  });
+
+  group('Android', () {
+    const system = MethodChannel('miki_miki/system');
+    late List<String> native;
+    late List<Object?> chrome;
+    var nativeMissing = false;
+
+    setUp(() {
+      native = [];
+      chrome = [];
+      nativeMissing = false;
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(system, (call) async {
+        if (nativeMissing) throw MissingPluginException();
+        native.add(call.method);
+        return null;
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') chrome.add(call.arguments);
+        return null;
+      });
+      SystemControls.debugEnabled = true;
+      addTearDown(() {
+        SystemControls.debugEnabled = false;
+        messenger.setMockMethodCallHandler(system, null);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+    });
+
+    test('альбомна йде за датчиком в обидва боки й з вимкненим автоповоротом системи; решта — як у Flutter', () async {
+      await SystemControls.setOrientations(landscape);
+      expect(native, ['sensorLandscape'], reason: 'перевернутий телефон перевертає й картинку, як у YouTube');
+      expect(chrome, isEmpty);
+
+      await SystemControls.setOrientations(portrait);
+      await SystemControls.setOrientations(const []);
+      expect(native, ['sensorLandscape']);
+      expect(chrome, [
+        ['DeviceOrientation.portraitUp'],
+        <String>[],
+      ]);
+    });
+
+    test('нативний бік без цього методу: альбомна як раніше, через Flutter', () async {
+      nativeMissing = true;
+      await SystemControls.setOrientations(landscape);
+      expect(chrome, [
+        ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+      ]);
+    });
   });
 }

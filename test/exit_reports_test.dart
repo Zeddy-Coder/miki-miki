@@ -121,6 +121,57 @@ void main() {
       expect(c.frames, ['libc.so (abort+164)', 'libavcodec.so +0x123456']);
     });
 
+    test('надгробок докладно: чим його бачить Android, куди вела адреса, регістри, скільки жив процес', () {
+      const fault = 0x7703900544;
+      final crashed = Pb()
+          .int_(1, 4242)
+          .str(2, 'mpv/opener')
+          .msg(3, Pb().str(1, 'x0').int_(2, 0x7a1b2c3d40))
+          .msg(3, Pb().str(1, 'x5').int_(2, 5))
+          .msg(3, Pb().str(1, 'x8').int_(2, fault))
+          .msg(3, Pb().str(1, 'x20').int_(2, 0x7a1b2c3d40))
+          .msg(3, Pb().str(1, 'lr').int_(2, 0x7a00a079f4))
+          .msg(4, frame(relPc: 0xa98544, file: ''))
+          .msg(4, frame(relPc: 0x4079f0, file: '/data/app/~~x/base.apk!libmpv.so'));
+      Pb map(int begin, int end, {bool w = false, bool x = false, String name = ''}) {
+        final m = Pb().int_(1, begin).int_(2, end).int_(4, 1);
+        if (w) m.int_(5, 1);
+        if (x) m.int_(6, 1);
+        return name.isEmpty ? m : m.str(7, name);
+      }
+
+      Uint8List build({required bool withMap}) {
+        final t = Pb()
+            .int_(6, 4242)
+            .msg(10, Pb().str(2, 'SIGSEGV').str(4, 'SEGV_ACCERR').int_(8, 1).int_(9, fault))
+            .msg(15, Pb().str(1, 'execute-only (no-read) memory access error; likely due to data in .text.'))
+            .msg(16, Pb().int_(1, 4242).msg(2, crashed))
+            .msg(17, map(0x7a00600000, 0x7a01000000, x: true, name: '/data/app/~~x/base.apk!libmpv.so'));
+        if (withMap) t.msg(17, map(0x7702e68000, 0x7702e68000 + 12 * 1024 * 1024, w: true));
+        return t.int_(20, 2 * 3600 + 19 * 60).done();
+      }
+
+      final c = ExitReports.parseTombstone(build(withMap: true))!;
+      expect(c.thread, 'mpv/opener');
+      expect(c.causes, ['execute-only (no-read) memory access error; likely due to data in .text.']);
+      expect(c.registers, [('x0', 0x7a1b2c3d40), ('x8', fault), ('x20', 0x7a1b2c3d40), ('lr', 0x7a00a079f4)], reason: 'x5 — не з тих, що читаємо');
+      expect(c.faultMapping, 'адреса в анонімній памʼяті rw- 12 МБ (з 0x7702e68000)');
+      expect(c.uptime, 8340);
+      final line = ExitReports.describe(ExitRecord(time: DateTime(2026, 11, 28, 21, 37, 22), reason: ExitRecord.crashNative, status: 11, importance: 100, trace: build(withMap: true)));
+      expect(line, contains('за Android: execute-only'));
+      expect(line, contains('адреса в анонімній памʼяті rw- 12 МБ (з 0x7702e68000)'));
+      expect(line, contains('регістри: x0 0x7a1b2c3d40, x8 0x7703900544, x20 0x7a1b2c3d40, lr 0x7a00a079f4'));
+      expect(line, endsWith('процес жив 2 год 19 хв'));
+
+      expect(ExitReports.parseTombstone(build(withMap: false))!.faultMapping, 'адреса поза памʼяттю процесу');
+
+      // Cut short (the trace is read up to a limit): what came before the cut is still told, the address's place is
+      // not guessed
+      final whole = build(withMap: true);
+      final cut = ExitReports.parseTombstone(Uint8List.sublistView(whole, 0, whole.length - 30))!;
+      expect((cut.signal, cut.thread, cut.faultMapping), ('SIGSEGV', 'mpv/opener', null));
+    });
+
     test('зламані байти — без падіння', () {
       expect(ExitReports.parseTombstone(Uint8List.fromList([0x0a, 0xff, 0xff, 0xff])), isNull);
       expect(ExitReports.parseTombstone(Uint8List(0)), isNull);
@@ -147,7 +198,8 @@ void main() {
       expect(
         ExitReports.describe(r),
         'Запуск 21.11 о 12:23:27 (на екрані) завершився: аварія в нативному коді (сигнал 11); SIGSEGV (SEGV_MAPERR) адреса 0x10; '
-        'потік «mpv/vo»; стек: libmpv.so (vo_flip_frame+24) ← libmpv.so +0x99 ← libc.so (__pthread_start(void*)+196); памʼять 812 МБ',
+        'потік «mpv/vo»; стек: libmpv.so (vo_flip_frame+24) ← libmpv.so +0x99 ← libc.so (__pthread_start(void*)+196); '
+        'регістри: x0 0x0; памʼять 812 МБ',
       );
     });
 
@@ -162,7 +214,7 @@ void main() {
       expect(r(ExitRecord.crash, 400).abnormal, isTrue);
     });
 
-    test('при старті: збої після останнього звіту — у журнал по разу, від старішого; звичайні виходи — ні', () async {
+    test('при старті: збої після останнього звіту — у журнал по разу, від старішого; звичайні виходи — рядком без тривоги', () async {
       AppLog.instance = AppLog();
       StorageService.saveSection('diagnostics', {});
       final asked = <int>[];
@@ -182,9 +234,39 @@ void main() {
       expect(lines[0], contains('застосунок не відповідав (ANR)'));
       expect(lines[0], contains('система: «Input dispatching timed out»'));
       expect(lines[1], contains('потік «mpv/vo»'));
+      final plain = [for (final e in AppLog.instance.entries) if (e.tag == 'завершення') e];
+      expect(plain, hasLength(1), reason: 'закриття людиною — теж у журналі: «зависло, тож закрив» видно');
+      expect(plain.single.level, LogLevel.info);
+      expect(plain.single.message, contains('закрито людиною'));
 
       expect(await ExitReports.logRecent(exits: exits), 0, reason: 'уже записані — вдруге ні');
-      expect(asked, [0, 3000]);
+      expect(asked, [0, 0, 3000], reason: 'перший — разовий докладний перегляд, у ньому лише давні (тут їх нема)');
+    });
+
+    test('разово: нативні аварії за тиждень, уже записані коротко, розповідає ще раз докладно', () async {
+      AppLog.instance = AppLog();
+      final now = DateTime(2026, 12, 1, 11);
+      final crash = DateTime(2026, 11, 28, 21, 37, 22).millisecondsSinceEpoch;
+      final old = DateTime(2026, 11, 10).millisecondsSinceEpoch;
+      StorageService.saveSection('diagnostics', {'exits_seen': crash + 5000});
+      Future<List<Map<String, Object?>>> exits(int since) async => [
+            for (final e in [
+              {'time': crash, 'reason': ExitRecord.crashNative, 'status': 11, 'importance': 100, 'trace': tombstone()},
+              {'time': old, 'reason': ExitRecord.crashNative, 'status': 11, 'importance': 100, 'trace': tombstone()},
+              {'time': crash + 5000, 'reason': 10, 'status': 0, 'importance': 100},
+            ])
+              if ((e['time'] as int) > since) e,
+          ];
+
+      expect(await ExitReports.logRecent(exits: exits, now: now), 0);
+      final lines = [for (final e in AppLog.instance.entries) if (e.tag == 'аварія') e.message];
+      expect(lines, hasLength(1), reason: 'та, що старша за тиждень, — ні');
+      expect(lines.single, startsWith('докладніше про давнішу: Запуск 28.11 о 21:37:22'));
+      expect(lines.single, contains('регістри:'));
+
+      AppLog.instance = AppLog();
+      expect(await ExitReports.logRecent(exits: exits, now: now), 0);
+      expect(AppLog.instance.entries.where((e) => e.tag == 'аварія'), isEmpty, reason: 'лише раз');
     });
   });
 }

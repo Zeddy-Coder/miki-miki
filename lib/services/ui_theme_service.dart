@@ -247,11 +247,43 @@ class UiThemeService extends ChangeNotifier {
   Color get accentWash => accentColor.withValues(alpha: isLight ? 0.12 : 0.16);
   Color get accentBorder => accentColor.withValues(alpha: isLight ? 0.75 : 0.65);
 
-  /// Highlight on hover over list / menu items
-  Color get hoverOverlay => isLight ? Colors.black.withValues(alpha: 0.04) : Colors.white.withValues(alpha: 0.05);
+  /// Hover (a stylus over a tablet, a mouse on a PC): the layer over a tappable element (`AppHover`). Strong enough to
+  /// see at a glance: 4–5% was lost on the dark background
+  Color get hoverOverlay => isLight ? Colors.black.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.085);
+
+  /// Hover over an accent-filled button ("Дивитись"): the accent goes lighter
+  Color get hoverOnAccent => Colors.white.withValues(alpha: 0.22);
+
+  /// Hover over a picture (a poster, a banner): it brightens
+  Color get hoverOnPicture => Colors.white.withValues(alpha: isLight ? 0.12 : 0.09);
+
+  /// The theme of the standard Material widgets: text selection, indicators and the cursor take the accent; their
+  /// hover (an IconButton that sets only its press color falls back to it) is as visible as [hoverOverlay]
+  ThemeData get materialTheme => ThemeData.dark().copyWith(
+        scaffoldBackgroundColor: Colors.black,
+        hoverColor: hoverOverlay,
+        colorScheme: ThemeData.dark().colorScheme.copyWith(
+              primary: accentColor,
+              onPrimary: onAccent,
+              secondary: accentColor,
+            ),
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: accentColor,
+          selectionColor: accentColor.withValues(alpha: 0.35),
+          selectionHandleColor: accentColor,
+        ),
+        progressIndicatorTheme: ProgressIndicatorThemeData(color: accentColor),
+        textTheme: const TextTheme().apply(
+          fontFamily: 'Arial',
+          bodyColor: Colors.white,
+          displayColor: Colors.white,
+        ),
+      );
+
   /// Row highlight at the moment of a touch. With a mouse the row is highlighted by hover, so it is off on desktop;
   /// a phone has no hover, and without it a press would have no feedback at all.
-  Color get touchHighlight => AppPlatform.isMobile ? hoverOverlay : Colors.transparent;
+  Color get touchHighlight =>
+      AppPlatform.isMobile ? (isLight ? Colors.black.withValues(alpha: 0.04) : Colors.white.withValues(alpha: 0.05)) : Colors.transparent;
 
   /// Scrollbar thumb color in panels
   Color get scrollbarThumb => isLight ? const Color(0xFFC0C0C8) : const Color(0xFF555555);
@@ -259,6 +291,10 @@ class UiThemeService extends ChangeNotifier {
   double get radiusMultiplier => radiusMultipliers[_radiusKey] ?? 1.0;
   double radius(double base) => base * radiusMultiplier;
   BorderRadius borderRadius(double base) => BorderRadius.circular(radius(base));
+
+  /// The corner of a shape that is round at the default rounding (a circle or a pill [half] high from the middle):
+  /// less round with a lower setting, square at «Без», and never past round with a higher one
+  double roundRadius(double half) => radius(half).clamp(0.0, half);
 
   void setAccentHex(String hex) {
     _accentHex = hex;

@@ -109,6 +109,7 @@ class _HikkaHomePageState extends State<HikkaHomePage> {
     final recent = ContinueWatching.recent(limit: 1);
 
     return HikkaCollapsingHeader(
+      maxWidth: HikkaLayout.maxContent(scale),
       header: _TopBar(scale: scale, pad: pad, onRefresh: widget.onRefresh),
       body: HikkaPageFrame(
       scale: scale,
@@ -200,14 +201,20 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final mobile = AppPlatform.isMobile;
     final search = HikkaSearchPill(scale: scale, hint: 'Пошук аніме…', label: 'Пошук аніме', onTap: HikkaNav.instance.openSearch);
+    // The header puts the row in the page's column: the search starts where the banners start, the bell ends where
+    // they end
     return Padding(
       // The page frame adds 6 more under it: 14 to the banner, as in the design
       padding: EdgeInsets.fromLTRB(pad, 8 * scale, pad - 6 * scale, 8 * scale),
       child: Row(
         children: [
-          mobile
-              ? Expanded(child: search)
-              : Flexible(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 560 * scale), child: search)),
+          // PC: the search keeps its width on the left, the buttons stand at the right edge of the page (above the
+          // banners' right edge), not right after the search
+          Expanded(
+            child: mobile
+                ? search
+                : Align(alignment: Alignment.centerLeft, child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 560 * scale), child: search)),
+          ),
           SizedBox(width: 6 * scale),
           if (!mobile && onRefresh != null) HikkaLineButton(scale: scale, icon: LineIcon.refresh, tooltip: 'Оновити', onTap: () => onRefresh!()),
           ListenableBuilder(
@@ -244,12 +251,20 @@ class _BannerSkeleton extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final maxCard = 640 * (AppPlatform.isMobile ? 1.0 : scale);
-          final phone = box.maxWidth <= maxCard;
-          final w = phone ? box.maxWidth : maxCard;
-          return Container(
-            width: w,
-            height: phone ? HikkaBannerCarouselMetrics.phoneHeight(scale) : HikkaBannerCarouselMetrics.heightFor(w),
-            decoration: BoxDecoration(color: uiTheme.bgElevated, borderRadius: uiTheme.borderRadius(18 * scale)),
+          final card = BoxDecoration(color: uiTheme.bgElevated, borderRadius: uiTheme.borderRadius(18 * scale));
+          if (box.maxWidth <= maxCard) {
+            return Container(width: box.maxWidth, height: HikkaBannerCarouselMetrics.phoneHeight(scale), decoration: card);
+          }
+          // The same whole banners as the carousel will show
+          final wide = HikkaBannerCarouselMetrics.wide(box.maxWidth + pad * 2, pad, maxCard);
+          final height = HikkaBannerCarouselMetrics.heightFor(wide.cardWidth);
+          return Row(
+            children: [
+              for (var i = 0; i < wide.perView; i++) ...[
+                if (i > 0) const SizedBox(width: HikkaBannerCarouselMetrics.gap),
+                Container(width: wide.cardWidth, height: height, decoration: card),
+              ],
+            ],
           );
         },
       ),
