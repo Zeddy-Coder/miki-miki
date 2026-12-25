@@ -84,11 +84,22 @@ class BackendClient {
     }
   }
 
-  static Future<(int, String)> _request(String method, String url, Map<String, String> headers, String? body, {String? ip}) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  static Future<(int, String)> _request(String method, String url, Map<String, String> headers, String? body, {String? ip, SecurityContext? context}) async {
+    final client = HttpClient(context: context)..connectionTimeout = const Duration(seconds: 10);
     if (ip != null) {
-      // The certificate and SNI stay for the real host: only the address the TCP connection goes to is replaced
-      client.connectionFactory = (uri, proxyHost, proxyPort) => Socket.startConnect(InternetAddress(ip), uri.port);
+      // Only the address the TCP connection goes to is replaced. A connection factory's socket is used as is, so for
+      // https it must already be TLS: the plain socket is secured here with the real host (its SNI and certificate
+      // check). A bare TCP socket sent plain HTTP to port 443 and the server cut it («Broken pipe»).
+      // Straight to the address (a proxy from the environment would tunnel over the secured socket)
+      client.findProxy = (_) => 'DIRECT';
+      client.connectionFactory = (uri, proxyHost, proxyPort) async {
+        final tcp = await Socket.startConnect(InternetAddress(ip), uri.port);
+        if (uri.scheme != 'https') return tcp;
+        return ConnectionTask.fromSocket(
+          tcp.socket.then((s) => SecureSocket.secure(s, host: uri.host, context: context)),
+          tcp.cancel,
+        );
+      };
     }
     try {
       final req = await client.openUrl(method, Uri.parse(url)).timeout(const Duration(seconds: 15));
@@ -105,6 +116,10 @@ class BackendClient {
       client.close(force: true);
     }
   }
+
+  /// Tests only: one request with the TCP connection going to [ip] (as after DoH)
+  @visibleForTesting
+  static Future<(int, String)> debugRequestVia(String url, String ip, {SecurityContext? context}) => _request('GET', url, const {}, null, ip: ip, context: context);
 
   /// Request to the service: first the main address, and if it cannot be reached (DNS, network), the fallback via Hosting.
   /// A fallback that worked is remembered until the app exits.
@@ -135,7 +150,8 @@ class BackendClient {
   String get _session => (_data['session'] as String?) ?? '';
   int get _expires => (_data['expires'] as num?)?.toInt() ?? 0;
 
-  bool get _sessionValid => _session.isNotEmpty && _expires - DateTime.now().millisecondsSinceEpoch > 24 * 3600 * 1000;
+  bool get _sessionValid =>
+      _session.isNotEmpty && (_data['signedIn'] == true ? _expires > DateTime.now().millisecondsSinceEpoch : _expires - DateTime.now().millisecondsSinceEpoch > 24 * 3600 * 1000);
 
   /// The active session (a new one is created if needed; concurrent calls share one request)
   Future<String> ensureSession({bool renew = false}) {
@@ -154,15 +170,92 @@ class BackendClient {
     return j['session'] as String;
   }
 
-  /// Request with a session; if the server did not recognize it, one retry with a new one
+  /// Request with a session; if the server did not recognize the session itself, one retry with a new one. Other 401s
+  /// (`signed_out`, a Hikka token it did not accept) are the answer: a new session would also sign out of Miki Miki
   Future<(int, String)> _authed(String method, String path, {String? body, Map<String, String> extra = const {}}) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       final sid = await ensureSession(renew: attempt > 0);
       final (status, text) = await _send(method, path, {'x-session': sid, ...extra, if (body != null) 'content-type': 'application/json'}, body);
-      if (status == 401 && attempt == 0) continue;
+      if (status == 401 && attempt == 0 && _sessionRefused(text)) {
+        if (_data['signedIn'] == true) AppLog.w('бекенд', 'сесію з входом не визнано: вхід у Miki Miki скинуто');
+        _data.remove('signedIn');
+        continue;
+      }
       return (status, text);
     }
     throw const BackendException('сесію не визнано', status: 401);
+  }
+
+  /// Whether a 401 is about the session itself (no such, expired), not about who is signed in on it
+  static bool _sessionRefused(String text) {
+    final e = _json(text)['error'];
+    return e == null || e == 'no_session' || e == 'bad_session';
+  }
+
+  // ── Miki Miki account and profiles (tools/backend/account.ts, social.ts) ────
+
+  /// The account function: `me`, `signUp`, `signIn`, `resetPassword`, `google.start`, `signOut` → (status, answer).
+  /// The session the request went with is the sign-in: its new end (`sessionExpires`) is kept, so the app does not
+  /// replace it while the server still prolongs it
+  Future<(int, Map<String, dynamic>)> account(String action, [Map<String, Object?> fields = const {}]) async {
+    final (status, text) = await _authed('POST', 'account', body: jsonEncode({...fields, 'action': action}));
+    final j = _json(text);
+    if (status == 200 && (action == 'me' || action == 'signIn' || action == 'signUp')) _noteSignIn(j);
+    if (status == 200 && action == 'signOut') noteSignedOut();
+    return (status, j);
+  }
+
+  /// Profiles and follows (`social`); [hikkaToken] — for `profile.importHikka`
+  Future<(int, Map<String, dynamic>)> social(String action, [Map<String, Object?> fields = const {}, String? hikkaToken]) async {
+    final (status, text) = await _authed('POST', 'social',
+        body: jsonEncode({...fields, 'action': action}), extra: {if (hikkaToken != null) 'x-hikka-auth': hikkaToken});
+    return (status, _json(text));
+  }
+
+  /// Stickers and GIFs (`media`)
+  Future<(int, Map<String, dynamic>)> media(String action, [Map<String, Object?> fields = const {}]) async {
+    final (status, text) = await _authed('POST', 'media', body: jsonEncode({...fields, 'action': action}));
+    return (status, _json(text));
+  }
+
+  /// The open base (`/api/v1`: skip segments, songs, episodes, art links). [write] goes with the session of the person
+  /// signed in (the base needs one to write); reading needs none
+  Future<(int, Map<String, dynamic>)> open(String method, String path, {Object? body, bool write = false}) async {
+    final b = body == null ? null : jsonEncode(body);
+    final (status, text) = write
+        ? await _authed(method, 'v1/$path', body: b)
+        : await _send(method, 'v1/$path', {if (b != null) 'content-type': 'application/json'}, b);
+    return (status, _json(text));
+  }
+
+  /// MoonAnime titles that are not on Hikka (`moon`: `extras`, `title`)
+  Future<(int, Map<String, dynamic>)> moon(String action, [Map<String, Object?> fields = const {}]) async {
+    final (status, text) = await _authed('POST', 'moon', body: jsonEncode({...fields, 'action': action}));
+    return (status, _json(text));
+  }
+
+  /// Comments (`comments`)
+  Future<(int, Map<String, dynamic>)> comments(String action, [Map<String, Object?> fields = const {}]) async {
+    final (status, text) = await _authed('POST', 'comments', body: jsonEncode({...fields, 'action': action}));
+    return (status, _json(text));
+  }
+
+  void _noteSignIn(Map<String, dynamic> j) {
+    final signedIn = j['user'] is Map;
+    final expires = (j['sessionExpires'] as num?)?.toInt();
+    final changed = (_data['signedIn'] == true) != signedIn || (expires != null && expires != _expires);
+    if (signedIn) {
+      _data['signedIn'] = true;
+    } else {
+      _data.remove('signedIn');
+    }
+    if (expires != null && expires > 0) _data['expires'] = expires;
+    if (changed) _save(_data);
+  }
+
+  /// Signed out on the server (`signOut`): the session stays, without anybody on it
+  void noteSignedOut() {
+    if (_data.remove('signedIn') != null) _save(_data);
   }
 
   static Map<String, dynamic> _json(String text) {

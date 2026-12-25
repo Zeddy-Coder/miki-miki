@@ -1,0 +1,22 @@
+{
+ "mal_id": 41025,
+ "title_native": "不滅のあなたへ",
+ "title_ja": "Fumetsu no Anata e",
+ "title_en": "To Your Eternity",
+ "ost": [
+  {
+   "index": 1,
+   "title": "PINK BLOOD",
+   "author": "Hikaru",
+   "spotify": "https://open.spotify.com/track/39lq5gU4lPc0rYVaRo0stH",
+   "ost_type": "opening"
+  },
+  {
+   "index": 1,
+   "title": "Mediator",
+   "author": "Masashi",
+   "spotify": null,
+   "ost_type": "ending"
+  }
+ ]
+}

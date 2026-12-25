@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'moon_catalog.dart';
 import 'source_prefs.dart';
 import 'sources/anime_source.dart';
 import 'sources/source_http.dart';
@@ -14,9 +15,14 @@ class SourceRegistry extends ChangeNotifier {
   final SourceHttp http;
   final List<AnimeSource> all;
 
-  SourceRegistry({List<AnimeSource>? sources, SourcePrefs? prefs, SourceHttp? http})
+  /// MoonAnime for its own titles (`moon-<id>`): not among [all], so it is neither searched for Hikka's titles nor switched
+  /// off; [byId] finds it for the player
+  final MoonSource moon;
+
+  SourceRegistry({List<AnimeSource>? sources, SourcePrefs? prefs, SourceHttp? http, MoonSource? moon})
       : prefs = prefs ?? SourcePrefs.instance,
         http = http ?? SourceHttp(),
+        moon = moon ?? MoonSource(http: http),
         all = List.unmodifiable(sources ?? const []) {
     this.prefs.addListener(_onPrefs);
   }
@@ -56,7 +62,7 @@ class SourceRegistry extends ChangeNotifier {
     for (final s in all) {
       if (s.id == id) return s;
     }
-    return null;
+    return id == moon.id ? moon : null;
   }
 
   MikaiSource? get mikai => byId('mikai') is MikaiSource ? byId('mikai') as MikaiSource : null;

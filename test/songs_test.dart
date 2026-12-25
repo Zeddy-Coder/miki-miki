@@ -243,6 +243,11 @@ void main() {
       final frieren = songsOfHikka(frierenOst);
       expect(frieren.map((s) => '$s'), ['Опенінґ 1 «Yuusha» — YOASOBI', 'Опенінґ 2 «Haru» — Yorushika', 'Ендінґ «Anytime Anywhere» — milet']);
       expect(frieren.map((s) => s.native), ['勇者', '晴る', null]);
+      // One by one, as the title page's tiles take them: numbered as listed, the only ending too
+      expect(frierenOst.map((o) => songOfHikka(o)?.label), ['Опенінґ 1', 'Опенінґ 2', 'Ендінґ 1']);
+      expect(songOfHikka(frierenOst.first)!.query, 'YOASOBI 勇者');
+      expect(songOfHikka(const HikkaOst(index: 1, title: ' ', author: 'X', type: 'opening')), isNull, reason: 'no title: nothing to look for');
+      expect(songOfHikka(const HikkaOst(index: 1, title: 'Pray', type: 'insert')), isNull);
       final merged = enrichSongs(songsOfAnimeThemes(fixture('animethemes_graphql_frieren.json')), frieren);
       expect(merged.map((s) => s.native), ['勇者', null, '晴る']);
       expect(merged.map((s) => s.label), ['Опенінґ 1', 'Ендінґ 1', 'Опенінґ 2'], reason: 'AnimeThemes\' numbering');
@@ -288,6 +293,196 @@ void main() {
       expect('$back', '$s');
       expect(back.native, '勇者');
       expect(back.links, {MusicApp.spotify: 'https://open.spotify.com/track/x'});
+    });
+  });
+
+  group("Hikka's songs on a title's page", () {
+    // Real answers: Hikka's lists cut the artists to the first word; Tenrai (MyAnimeList) has them whole
+    List<ThemeSong> hikka(String name) => [for (final o in ostOf(fixture('hikka_ost_$name.json'))) if (songOfHikka(o) case final s?) s];
+    List<ThemeSong> mal(String name) => songsOfMal(fixture('tenrai_$name.json'));
+    ThemeSong enriched(String name, String title, SongKind kind, [int? seq]) {
+      final all = hikka(name);
+      final h = all.firstWhere((s) => s.title == title && s.kind == kind && (seq == null || s.sequence == seq));
+      return enrichHikkaSong(h, all, mal(name));
+    }
+
+    test('the artists whole and their original names; Hikka\'s number and links stay', () {
+      final pink = enriched('to_your_eternity', 'PINK BLOOD', SongKind.op);
+      expect(pink.artists, ['Hikaru Utada'], reason: 'Hikka: «Hikaru»');
+      expect(pink.nativeArtists, ['宇多田ヒカル']);
+      expect(pink.query, '宇多田ヒカル PINK BLOOD');
+      expect(pink.sequence, 1);
+      expect(pink.links[MusicApp.spotify], 'https://open.spotify.com/track/39lq5gU4lPc0rYVaRo0stH');
+      expect(enriched('to_your_eternity', 'Mediator', SongKind.ed).artists, ['Masashi Hamauzu']);
+      expect(enriched('death_note', 'Zetsubō Billy', SongKind.ed).artists, ['Maximum the Hormone']);
+      final frierenAll = songsOfHikka(frierenOst);
+      final haru = enrichHikkaSong(frierenAll.firstWhere((s) => s.title == 'Haru'), frierenAll, mal('frieren'));
+      expect(haru.query, 'ヨルシカ 晴る', reason: 'the Japanese store knows Yorushika so');
+    });
+
+    test('namesakes by their number (Made in Abyss: ED 2 and ED 3 are one song)', () {
+      final ed2 = enriched('made_in_abyss', 'Tabi no Hidarite, Saihate no Migite', SongKind.ed, 2);
+      final ed3 = enriched('made_in_abyss', 'Tabi no Hidarite, Saihate no Migite', SongKind.ed, 3);
+      expect(ed2.native, '旅の左手、最果ての右手');
+      expect(ed2.artists.single, isNot(contains('Nanachi')));
+      expect(ed3.artists.single, contains('Nanachi'));
+      expect(enriched('made_in_abyss', 'Deep in Abyss', SongKind.op).kind, SongKind.op);
+      final nothing = ThemeSong(kind: SongKind.op, title: 'Unknown', artists: const ['X']);
+      expect(enrichHikkaSong(nothing, [nothing], mal('made_in_abyss')), same(nothing));
+    });
+
+    test('the stores: full names, long vowels, songs the characters sing', () {
+      final pink = enriched('to_your_eternity', 'PINK BLOOD', SongKind.op);
+      final art = artOfItunes(pink, fixture('itunes_pink_blood.json'));
+      expect(art?.cover, contains('300x300bb'));
+      expect(art?.appleMusic, isNot(contains('Live')));
+      final hikkaOnly = hikka('to_your_eternity').first;
+      expect(artOfItunes(hikkaOnly, fixture('itunes_pink_blood.json')), isNull, reason: '«Hikaru» is not 宇多田ヒカル');
+
+      final billy = enriched('death_note', 'Zetsubō Billy', SongKind.ed);
+      expect(artOfDeezer(billy, fixture('deezer_zetsubou_billy.json'))?.cover, isNotNull, reason: 'Zetsubō = Zetsubou');
+
+      final mediator = enriched('to_your_eternity', 'Mediator', SongKind.ed);
+      expect(artOfDeezer(mediator, fixture('deezer_mediator.json')), isNull, reason: 'only a live recording there');
+
+      final tabi = enriched('made_in_abyss', 'Tabi no Hidarite, Saihate no Migite', SongKind.ed, 2);
+      final store = fixture('itunes_tabi_no_hidarite.json');
+      expect(artOfItunes(tabi, store), isNull, reason: 'リコ(CV:富田美憂) is not «Riko (Miyu Tomita)»');
+      final found = artOfItunes(tabi, store, works: const ['メイドインアビス', 'Made in Abyss']);
+      expect(found?.appleMusic, isNotNull);
+      final row = ((store as Map)['results'] as List).firstWhere((r) => (r['trackViewUrl'] as String).startsWith(found!.appleMusic!));
+      expect(row['artistName'], startsWith('リコ'), reason: 'the original, not «Crimson Craftsman»\'s cover');
+    });
+
+    test('the service: Hikka\'s song with MyAnimeList\'s names; iTunes asked one at a time; by the title alone', () async {
+      final asked = <String>[];
+      var busy = 0;
+      var overlap = false;
+      Future<(int, String)> get(Uri u, {String? body}) async {
+        asked.add('${u.host}${u.path} ${u.queryParameters['term'] ?? u.queryParameters['q'] ?? ''}'.trim());
+        String file(String n) => File('test/data/songs/$n').readAsStringSync();
+        if (u.host == 'graphql.animethemes.moe') return (200, '{"data":{"findAnimeByExternalSite":[]}}');
+        if (u.path == '/v1/anime/34599/themes') return (200, file('tenrai_made_in_abyss.json'));
+        if (u.host == 'itunes.apple.com') {
+          if (busy++ > 0) overlap = true;
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          busy--;
+          final term = u.queryParameters['term']!;
+          return (200, term == '旅の左手、最果ての右手' ? file('itunes_tabi_no_hidarite.json') : '{"resultCount":0,"results":[]}');
+        }
+        return (200, '{"data":[]}');
+      }
+
+      final service = SongService(get: get, persist: false, malId: (_) async => null, ost: (_) async => null, itunesGap: const Duration(milliseconds: 1));
+      final ost = ostOf(fixture('hikka_ost_made_in_abyss.json'));
+      final song = (await service.hikkaSong(ost[2], all: ost, malId: 34599))!;
+      expect(song.artists.single, startsWith('Riko (Miyu Tomita)'));
+      expect((await service.hikkaSong(ost[2], all: ost))?.artists, ['Riko'], reason: 'without the id: as Hikka lists it');
+      final works = const ['メイドインアビス'];
+      final arts = await Future.wait([service.artOf(song, works: works), service.artOf(enrichHikkaSong(songOfHikka(ost[0])!, [], const []))]);
+      expect(arts.first?.cover, isNotNull);
+      expect(overlap, isFalse, reason: 'iTunes answers 403 to a few at once');
+      expect(asked.where((a) => a.startsWith('itunes.apple.com')), contains('itunes.apple.com/search 旅の左手、最果ての右手'));
+    });
+
+    test('a 403 from iTunes is not remembered as «nothing»', () async {
+      var itunes = 0;
+      Future<(int, String)> get(Uri u, {String? body}) async {
+        if (u.host == 'itunes.apple.com') {
+          itunes++;
+          return (403, '');
+        }
+        return (200, '{"data":[]}');
+      }
+
+      final service = SongService(get: get, persist: false, malId: (_) async => null, ost: (_) async => null);
+      final song = enrichHikkaSong(songOfHikka(ostOf(fixture('hikka_ost_to_your_eternity.json'))[1])!, [], const []);
+      expect(await service.artOf(song), isNull);
+      expect(await service.artOf(song), isNull);
+      expect(itunes, 2, reason: 'asked again: it was not reached');
+    });
+  });
+
+  group('YouTube Music', () {
+    const haru = ThemeSong(kind: SongKind.op, title: 'Haru', native: '晴る', artists: ['Yorushika'], nativeArtists: ['ヨルシカ'], sequence: 2);
+
+    test('only its audio tracks: not the videos people upload, not music videos', () {
+      // A real answer (unfiltered, from a datacenter IP): videos, MVs, podcasts — nothing to take
+      expect(artOfYtMusic(haru, fixture('ytmusic_haru_videos.json')), isNull);
+      final art = artOfYtMusic(haru, fixture('ytmusic_haru_songs.json'))!;
+      expect(art.youtube, 'haruATV1', reason: 'not the karaoke, not another song of hers');
+      expect(art.cover, 'https://lh3.googleusercontent.com/haru=w544-h544-l90-rj');
+      expect(artOfYtMusic(const ThemeSong(kind: SongKind.op, title: 'Haru', artists: ['YOASOBI']), fixture('ytmusic_haru_songs.json')), isNull);
+    });
+
+    test('its link for YouTube Music and YouTube; the request as its web app sends it', () {
+      final links = SongService.linksFor(haru, art: const SongArt(youtube: 'haruATV1'));
+      expect(links.firstWhere((l) => l.app == MusicApp.youtubeMusic).url, 'https://music.youtube.com/watch?v=haruATV1');
+      expect(links.firstWhere((l) => l.app == MusicApp.youtube).url, 'https://www.youtube.com/watch?v=haruATV1');
+      expect(links.where((l) => l.direct).length, 2);
+      final body = jsonDecode(ytMusicSearchBody(haru.query)) as Map;
+      expect(body['query'], 'ヨルシカ 晴る');
+      expect(body['context']['client']['clientName'], 'WEB_REMIX');
+      expect(body.containsKey('params'), isFalse);
+      expect((jsonDecode(ytMusicSearchBody('x', params: 'P==')) as Map)['params'], 'P==');
+      // The real answer offers filters (Videos, Artists…) but no «Songs» from a datacenter
+      expect(ytMusicSongsParams(fixture('ytmusic_haru_videos.json')), isNull);
+      expect(ytMusicTracks(fixture('ytmusic_haru_videos.json')), 0);
+      expect(ytMusicTracks(fixture('ytmusic_haru_songs.json')), 3);
+      final withSongs = {
+        'chips': [
+          {'chipCloudChipRenderer': {'text': {'runs': [{'text': 'Videos'}]}, 'navigationEndpoint': {'searchEndpoint': {'params': 'V%3D%3D'}}}},
+          {'chipCloudChipRenderer': {'text': {'runs': [{'text': 'Songs'}]}, 'navigationEndpoint': {'searchEndpoint': {'params': 'EgWKAQIIAWoKEAQQBRAVEBAQEQ%3D%3D'}}}},
+        ],
+      };
+      expect(ytMusicSongsParams(withSongs), 'EgWKAQIIAWoKEAQQBRAVEBAQEQ==');
+      expect(SongArt.fromJson(const SongArt(cover: 'c', youtube: 'v').toJson()).youtube, 'v');
+    });
+
+    test('the service: the «Songs» filter the answer offers, when all results have no track', () async {
+      final bodies = <Map>[];
+      Future<(int, String)> get(Uri u, {String? body}) async {
+        if (u.host == 'music.youtube.com') {
+          final b = jsonDecode(body!) as Map;
+          bodies.add(b);
+          if (b['params'] == null) {
+            final real = fixture('ytmusic_haru_videos.json') as Map;
+            real['chip'] = {'chipCloudChipRenderer': {'text': {'runs': [{'text': 'Songs'}]}, 'navigationEndpoint': {'searchEndpoint': {'params': 'S%3D'}}}};
+            return (200, jsonEncode(real));
+          }
+          return (200, File('test/data/songs/ytmusic_haru_songs.json').readAsStringSync());
+        }
+        if (u.host == 'itunes.apple.com') return (200, '{"resultCount":0,"results":[]}');
+        return (200, '{"data":[]}');
+      }
+
+      final service = SongService(get: get, persist: false, malId: (_) async => null, ost: (_) async => null);
+      expect((await service.artOf(haru))?.youtube, 'haruATV1');
+      expect(bodies.map((b) => b['params']), [null, 'S=']);
+    });
+
+    test('the service: the cover from YouTube Music when the stores have none; Apple Music\'s first', () async {
+      Future<(int, String)> get(Uri u, {String? body}) async {
+        String file(String n) => File('test/data/songs/$n').readAsStringSync();
+        if (u.host == 'music.youtube.com') return (200, file('ytmusic_haru_songs.json'));
+        if (u.host == 'itunes.apple.com') return (200, '{"resultCount":0,"results":[]}');
+        return (200, '{"data":[]}');
+      }
+
+      final service = SongService(get: get, persist: false, malId: (_) async => null, ost: (_) async => null);
+      final art = (await service.artOf(haru))!;
+      expect(art.cover, contains('lh3.googleusercontent.com/haru'));
+      expect(art.youtube, 'haruATV1');
+      // With a Spotify link: Spotify's cover, YouTube Music's link
+      Future<(int, String)> get2(Uri u, {String? body}) async {
+        if (u.host == 'open.spotify.com') return (200, '{"thumbnail_url":"https://i.scdn.co/image/x"}');
+        return get(u, body: body);
+      }
+
+      final s2 = SongService(get: get2, persist: false, malId: (_) async => null, ost: (_) async => null);
+      final linked = (await s2.artOf(haru.withLinks({MusicApp.spotify: 'https://open.spotify.com/track/x'})))!;
+      expect(linked.cover, 'https://i.scdn.co/image/x');
+      expect(linked.youtube, 'haruATV1');
     });
   });
 

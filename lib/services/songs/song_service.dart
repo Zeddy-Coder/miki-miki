@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../../models/hikka_models.dart' show HikkaOst;
 import '../app_log.dart';
 import '../hikka_api.dart';
 import '../storage_service.dart';
@@ -51,7 +52,7 @@ class SongLink {
 typedef SongGet = Future<(int, String)> Function(Uri url, {String? body});
 
 class SongService {
-  static SongService instance = SongService();
+  static SongService instance = SongService(itunesGap: const Duration(seconds: 3));
 
   final SongGet _get;
   final String? _cachePath;
@@ -59,6 +60,9 @@ class SongService {
   final Future<List<ThemeSong>?> Function(String animeKey) _ost;
   final DateTime Function() _now;
   final bool Function() _enabled;
+
+  /// The pause between two of iTunes' searches: it answers 403 to a few at once (a title's page asks for all its songs)
+  final Duration _itunesGap;
 
   static const Duration songsTtl = Duration(days: 14);
   static const Duration emptyTtl = Duration(days: 2);
@@ -73,7 +77,9 @@ class SongService {
     Future<List<ThemeSong>?> Function(String animeKey)? ost,
     DateTime Function()? now,
     bool Function()? enabled,
+    Duration itunesGap = Duration.zero,
   })  : _get = get ?? _http,
+        _itunesGap = itunesGap,
         _cachePath = cachePath ?? (persist ? '${StorageService.appBasePath}${Platform.pathSeparator}theme_songs.json' : null),
         _malId = malId ?? HikkaApi.instance.malIdOf,
         _ost = ost ?? _hikkaOst,
@@ -148,11 +154,19 @@ class SongService {
   /// Where to listen to [song]: a direct link when known, else a search in the app
   static List<SongLink> linksFor(ThemeSong song, {SongArt? art}) => [
         for (final app in MusicApp.values)
-          if (song.links[app] ?? (app == MusicApp.appleMusic ? art?.appleMusic : null) case final url?)
+          if (song.links[app] ?? _found(app, art) case final url?)
             SongLink(app, url, direct: true)
           else
             SongLink(app, searchLink(app, song.query), direct: false),
       ];
+
+  /// A link the cover's lookup found: Apple Music's track, YouTube Music's audio track (YouTube plays it too)
+  static String? _found(MusicApp app, SongArt? art) => switch (app) {
+        MusicApp.appleMusic => art?.appleMusic,
+        MusicApp.youtubeMusic => art?.youtube == null ? null : 'https://music.youtube.com/watch?v=${art!.youtube}',
+        MusicApp.youtube => art?.youtube == null ? null : 'https://www.youtube.com/watch?v=${art!.youtube}',
+        MusicApp.spotify => null,
+      };
 
   // ── Songs of a title ──────────────────────────────────────────────────────
 
@@ -191,45 +205,73 @@ class SongService {
     return [for (final j in raw) if (ThemeSong.fromJson(j) case final s?) s];
   }
 
+  /// Hikka's song [ost] of a title as the page shows it: with what AnimeThemes and MyAnimeList know of it ([malId]) —
+  /// full artist names, original ones, links (`enrichHikkaSong`); [all] — the title's list. Null: no title. As is, when
+  /// neither can be reached
+  Future<ThemeSong?> hikkaSong(HikkaOst ost, {required List<HikkaOst> all, int? malId}) async {
+    final song = songOfHikka(ost);
+    if (song == null || malId == null || malId <= 0) return song;
+    final (themes, mal) = await (
+      songsOf(malId).catchError((Object _) => null),
+      malSongsOf(malId).catchError((Object _) => null),
+    ).wait;
+    final other = [...?themes, ...?mal];
+    if (other.isEmpty) return song;
+    return enrichHikkaSong(song, [for (final o in all) if (songOfHikka(o) case final s?) s], other);
+  }
+
   /// A cover (and an Apple Music link) of [song]: the song's own Apple Music or Spotify page when its link is known
-  /// (exact), else Apple Music's search, else Deezer's
-  Future<SongArt?> artOf(ThemeSong song) async {
+  /// (exact), else Apple Music's search, else Deezer's; [works] — the title's names, by which a song its characters
+  /// sing is told (`matchScore`)
+  Future<SongArt?> artOf(ThemeSong song, {List<String> works = const []}) async {
     final apple = song.links[MusicApp.appleMusic];
     final spotify = song.links[MusicApp.spotify];
+    final of = works.isEmpty ? '' : '@${works.first.toLowerCase()}';
     // By the song's own page when it is linked (another answer than the search's), else by what is searched for
-    final raw = await _remembered('art:${apple ?? spotify ?? song.query.toLowerCase()}', (_) => artTtl, () async {
+    final raw = await _remembered('art4:${apple ?? spotify ?? '${song.query.toLowerCase()}$of'}', (_) => artTtl, () async {
       var unreachable = false;
       final trackId = apple == null ? null : appleTrackId(apple);
       if (trackId != null) {
         final country = appleCountry(apple!);
         final json = await _json(Uri.https('itunes.apple.com', '/lookup', {'id': trackId, if (country != null) 'country': country}));
         final cover = coverOfItunesLookup(json);
-        if (cover != null) return SongArt(cover: cover, appleMusic: apple).toJson();
+        if (cover != null) return (await _withYouTube(SongArt(cover: cover, appleMusic: apple), song, works)).toJson();
         unreachable |= json == null;
       }
       if (spotify != null) {
         final json = await _json(Uri.https('open.spotify.com', '/oembed', {'url': spotify}));
         final cover = coverOfSpotify(json);
-        if (cover != null) return SongArt(cover: cover).toJson();
+        if (cover != null) return (await _withYouTube(SongArt(cover: cover), song, works)).toJson();
         unreachable |= json == null;
       }
       // Without an artist a store's track cannot be told from another of that name: not searched
       if (song.artists.isEmpty) return null;
       SongArt? art;
-      final itunes = await _json(Uri.https('itunes.apple.com', '/search', {'term': song.query, 'entity': 'song', 'limit': '10', 'country': 'JP'}));
-      if (itunes != null) art = artOfItunes(song, itunes);
+      final itunes = await _itunesSearch(Uri.https('itunes.apple.com', '/search', {'term': song.query, 'entity': 'song', 'limit': '10', 'country': 'JP'}));
+      if (itunes != null) art = artOfItunes(song, itunes, works: works);
+      // A song the title's characters sing: the stores name them otherwise («リコ(CV:富田美憂)»), so by its title alone
+      final native = song.native;
+      final byTitle = works.isNotEmpty && native != null && hasCjk(native);
+      if (art == null && itunes != null && byTitle) {
+        final again = await _itunesSearch(Uri.https('itunes.apple.com', '/search', {'term': native, 'entity': 'song', 'limit': '10', 'country': 'JP'}));
+        if (again != null) art = artOfItunes(song, again, works: works);
+      }
+      // YouTube Music: the song's own link there (and YouTube's), and the cover when the others have none
+      final ytArt = await _ytMusic(song, works);
+      if (ytArt != null) art = (art ?? const SongArt()).copyWith(cover: art?.cover ?? ytArt.cover, youtube: ytArt.youtube);
       if (art?.cover == null) {
         final deezer = await _json(Uri.https('api.deezer.com', '/search', {'q': song.query, 'limit': '10'}));
-        final d = deezer == null ? null : artOfDeezer(song, deezer);
-        if (d != null) art = SongArt(cover: d.cover, appleMusic: art?.appleMusic);
+        final d = deezer == null ? null : artOfDeezer(song, deezer, works: works);
+        if (d != null) art = (art ?? const SongArt()).copyWith(cover: d.cover);
       }
+      AppLog.d('пісні', '«${song.query}»: ${art == null ? 'не знайдено' : [if (art.cover != null) 'обкладинка', if (art.appleMusic != null) 'Apple Music', if (art.youtube != null) 'YouTube Music'].join(', ')}');
       // Something unreachable and nothing found: ask again next time; all reached and not found: remember that
       if (art == null && (itunes == null || unreachable)) return null;
       return (art ?? const SongArt()).toJson();
     });
     if (raw is! Map) return null;
     final art = SongArt.fromJson(raw);
-    return art.cover == null && art.appleMusic == null ? null : art;
+    return art.isEmpty ? null : art;
   }
 
   // ── The disk copy ─────────────────────────────────────────────────────────
@@ -252,10 +294,62 @@ class SongService {
     });
   }
 
-  Future<Object?> _json(Uri url, {String? body}) async {
+  /// [art] found by the song's own page, with its YouTube Music link (searched, when the artist is known)
+  Future<SongArt> _withYouTube(SongArt art, ThemeSong song, List<String> works) async {
+    if (song.artists.isEmpty || song.links[MusicApp.youtubeMusic] != null) return art;
+    final yt = await _ytMusic(song, works);
+    return yt == null ? art : art.copyWith(youtube: yt.youtube);
+  }
+
+  /// The song in YouTube Music's search (InnerTube, as its web app asks): by the artist and title, and a song the
+  /// title's characters sing by its original title alone
+  Future<SongArt?> _ytMusic(ThemeSong song, List<String> works) async {
+    final found = await _ytMusicBy(song.query, song, works);
+    final native = song.native;
+    if (found != null || works.isEmpty || native == null || !hasCjk(native)) return found;
+    return _ytMusicBy(native, song, works);
+  }
+
+  /// One search: all results first (the song is often there), then by the «Songs» filter that answer offers
+  Future<SongArt?> _ytMusicBy(String query, ThemeSong song, List<String> works) async {
+    final all = await _json(Uri.parse(ytMusicSearch), body: ytMusicSearchBody(query));
+    if (all == null) return null;
+    final found = artOfYtMusic(song, all, works: works);
+    final params = ytMusicSongsParams(all);
+    if (found != null || params == null) {
+      AppLog.d('пісні', 'YouTube Music «$query»: треків ${ytMusicTracks(all)}${params == null ? ', фільтра «Songs» немає' : ''}${found == null ? '' : ', знайдено'}');
+      return found;
+    }
+    final songs = await _json(Uri.parse(ytMusicSearch), body: ytMusicSearchBody(query, params: params));
+    final art = songs == null ? null : artOfYtMusic(song, songs, works: works);
+    AppLog.d('пісні', 'YouTube Music «$query»: треків ${ytMusicTracks(all)}, з фільтром «Songs» ${songs == null ? 'недоступно' : ytMusicTracks(songs)}${art == null ? '' : ', знайдено'}');
+    return art;
+  }
+
+  Future<void> _itunesTurn = Future<void>.value();
+
+  /// iTunes' search one at a time, [_itunesGap] apart; a 403 (too many) is asked once more after a longer pause
+  Future<Object?> _itunesSearch(Uri url) {
+    final done = Completer<Object?>();
+    _itunesTurn = _itunesTurn.then((_) async {
+      var json = await _json(url, quiet403: true);
+      if (json == _tooMany && _itunesGap > Duration.zero) {
+        await Future<void>.delayed(_itunesGap * 3);
+        json = await _json(url);
+      }
+      done.complete(json == _tooMany ? null : json);
+      if (_itunesGap > Duration.zero) await Future<void>.delayed(_itunesGap);
+    });
+    return done.future;
+  }
+
+  static const Object _tooMany = Object();
+
+  Future<Object?> _json(Uri url, {String? body, bool quiet403 = false}) async {
     try {
       final (status, text) = await _get(url, body: body);
       if (status == 404) return const <String, Object>{};
+      if (status == 403 && quiet403) return _tooMany;
       if (status != 200) {
         AppLog.d('пісні', '${url.host}: відповідь $status');
         return null;

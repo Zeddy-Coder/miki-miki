@@ -15,6 +15,8 @@ import 'hikka_community_cards.dart';
 import 'hikka_overview_page.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_schedule_page.dart';
+import '../miki/miki_people_page.dart' show MikiSearchPage;
+import 'moon_extras.dart';
 
 /// The "Огляд" tab: sections for discovery: collections, articles, a catalog with search and filters, characters and the calendar.
 /// Opened sections are not destroyed (search and scroll stay in place until the app is closed).
@@ -34,6 +36,8 @@ class HikkaDiscoverPage extends StatefulWidget {
         HikkaTab.articles => Symbols.article_rounded,
         HikkaTab.anime => Symbols.grid_view_rounded,
         HikkaTab.characters => Symbols.face_rounded,
+        HikkaTab.people => Symbols.group_rounded,
+        HikkaTab.moon => Symbols.dark_mode_rounded,
         HikkaTab.schedule => Symbols.calendar_month_rounded,
       };
 
@@ -45,15 +49,19 @@ class HikkaDiscoverPage extends StatefulWidget {
         HikkaTab.articles => LineIcon.doc,
         HikkaTab.anime => LineIcon.sliders,
         HikkaTab.characters => LineIcon.face,
+        HikkaTab.people => LineIcon.groups,
+        HikkaTab.moon => LineIcon.moon,
       };
 
   /// The order of the section tabs (and of swiping between them): the catalog follows the community sections,
   /// its search is the field at the top
-  static const List<HikkaTab> order = [HikkaTab.overview, HikkaTab.schedule, HikkaTab.collections, HikkaTab.articles, HikkaTab.anime, HikkaTab.characters];
+  static const List<HikkaTab> order = [HikkaTab.overview, HikkaTab.schedule, HikkaTab.collections, HikkaTab.articles, HikkaTab.anime, HikkaTab.characters, HikkaTab.people, HikkaTab.moon];
 
   /// The hint of the search field: what a tap on it searches
   static String searchHint(HikkaTab tab) => switch (tab) {
         HikkaTab.characters => 'Пошук персонажа за іменем…',
+        HikkaTab.people => 'Пошук користувачів: нік або ім’я…',
+        HikkaTab.moon => 'Пошук на MoonAnime…',
         HikkaTab.anime => 'Пошук аніме за назвою…',
         _ => 'Пошук аніме…',
       };
@@ -72,6 +80,7 @@ class _HikkaDiscoverPageState extends State<HikkaDiscoverPage> {
   /// a tap on it in another section leads to the catalog
   final TextEditingController _animeQuery = TextEditingController();
   final TextEditingController _characterQuery = TextEditingController();
+  final TextEditingController _peopleQuery = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'discover-search');
 
   /// The section shown in the last build: only a change of it concerns this page
@@ -93,6 +102,7 @@ class _HikkaDiscoverPageState extends State<HikkaDiscoverPage> {
     _nav.removeListener(_onNav);
     _animeQuery.dispose();
     _characterQuery.dispose();
+    _peopleQuery.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
@@ -127,6 +137,8 @@ class _HikkaDiscoverPageState extends State<HikkaDiscoverPage> {
       HikkaTab.anime => HikkaCatalogPage(scale: scale, bottomInset: inset, refreshToken: token, search: _animeQuery, searchFocus: _searchFocus),
       HikkaTab.characters => HikkaCharactersPage(scale: scale, bottomInset: inset, refreshToken: token, search: _characterQuery),
       HikkaTab.schedule => HikkaSchedulePage(scale: scale, bottomInset: inset, refreshToken: token),
+      HikkaTab.people => MikiSearchPage(scale: scale, bottomInset: inset, search: _peopleQuery),
+      HikkaTab.moon => MoonExtrasPage(scale: scale, bottomInset: inset, search: _animeQuery),
     };
   }
 
@@ -160,16 +172,20 @@ class _HikkaDiscoverPageState extends State<HikkaDiscoverPage> {
 
   /// The search field: a real field in the catalog and characters; elsewhere a tap leads to the catalog with the cursor
   Widget _search(double scale, HikkaTab current) {
-    final characters = current == HikkaTab.characters;
+    final own = current == HikkaTab.characters || current == HikkaTab.people || current == HikkaTab.moon;
     return HikkaSearchField(
       key: const ValueKey('discover-search'),
       scale: scale,
-      controller: characters ? _characterQuery : _animeQuery,
+      controller: switch (current) {
+        HikkaTab.characters => _characterQuery,
+        HikkaTab.people => _peopleQuery,
+        _ => _animeQuery,
+      },
       focusNode: _searchFocus,
       hint: HikkaDiscoverPage.searchHint(current),
       onChanged: (_) {},
       onTap: () {
-        if (current != HikkaTab.anime && current != HikkaTab.characters) _nav.setTab(HikkaTab.anime);
+        if (current != HikkaTab.anime && !own) _nav.setTab(HikkaTab.anime);
       },
     );
   }

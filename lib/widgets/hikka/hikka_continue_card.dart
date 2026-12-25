@@ -61,7 +61,7 @@ class _HikkaContinueCardState extends State<HikkaContinueCard> {
       lift: at != null ? null : HikkaContinueCard(item: widget.item, scale: widget.scale),
       seen: 0,
       removeLabel: 'Прибрати з «Продовжити»',
-      onRemove: () => WatchStore.instance.forgetLast('${ContinueWatching.prefix}${a.slug}'),
+      onRemove: () => WatchStore.instance.forgetLast(ContinueWatching.keyOfSlug(a.slug)),
     );
   }
 

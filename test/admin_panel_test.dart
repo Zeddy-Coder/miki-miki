@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:miki_miki/models/miki_profile_models.dart';
 import 'package:miki_miki/services/admin_api.dart';
 import 'package:miki_miki/services/backend_client.dart';
 import 'package:miki_miki/services/hikka_api.dart';
@@ -25,6 +26,17 @@ class FakeAdminServer {
   final List<Map<String, dynamic>> requests = [];
   final List<String?> tokens = [];
   final List<Map<String, dynamic>> log = [];
+
+  /// The open base's keys: {id, name, scopes, disabled}
+  final List<Map<String, dynamic>> keys = [
+    {'id': '0123456789abcdef', 'name': 'Other Player', 'scopes': ['read', 'write'], 'disabled': false, 'usedAt': 1765990000000},
+  ];
+
+  /// Miki Miki's people by uid: {uid, handle, name, role?}
+  final Map<String, Map<String, dynamic>> users = {
+    'u-zeddy-0001': {'uid': 'u-zeddy-0001', 'handle': 'zeddy', 'name': 'Zeddy', 'role': 'admin'},
+    'u-olena-0002': {'uid': 'u-olena-0002', 'handle': 'olena', 'name': 'Олена'},
+  };
 
   BackendClient client() {
     final store = <String, dynamic>{};
@@ -61,6 +73,22 @@ class FakeAdminServer {
               'failed': 1,
             });
             return (200, jsonEncode({'devices': n, 'sent': n - 1, 'failed': 1}));
+          case 'apikey.list':
+            return (200, jsonEncode({'items': keys}));
+          case 'apikey.create':
+            final k = {'id': 'fedcba9876543210', 'name': b['name'], 'scopes': ['read', ...(b['scopes'] as List)], 'disabled': false};
+            keys.insert(0, k);
+            return (200, jsonEncode({...k, 'key': 'mk_${'a' * 48}'}));
+          case 'apikey.disable':
+            keys.firstWhere((k) => k['id'] == b['id'])['disabled'] = b['disabled'];
+            return (200, jsonEncode({'ok': true}));
+          case 'role.list':
+            return (200, jsonEncode({'items': [for (final u in users.values) if (u['role'] != null) u]}));
+          case 'role.set':
+            final u = users[b['uid']];
+            if (u == null) return (404, jsonEncode({'error': 'not_found'}));
+            u['role'] = b['role'];
+            return (200, jsonEncode({'user': u}));
           case 'push.history':
             return (200, jsonEncode({'items': log}));
         }
@@ -125,6 +153,19 @@ void main() {
     await expectLater(guest.whoami(), throwsA(isA<AdminException>().having((e) => e.message, 'message', contains('Увійдіть'))));
   });
 
+  test('ролі: список і надання — через admin', () async {
+    final server = FakeAdminServer();
+    final api = AdminApi(backend: server.client, auth: () => signedIn('ZEDDY'));
+    final list = await api.roleList();
+    expect([for (final u in list) (u.handle, u.role)], [('zeddy', MikiRole.admin)]);
+    final olena = await api.roleSet('u-olena-0002', MikiRole.moderator);
+    expect(olena.role, MikiRole.moderator);
+    expect(server.requests.last, {'action': 'role.set', 'uid': 'u-olena-0002', 'role': 'moderator'});
+    expect((await api.roleSet('u-olena-0002', null)).role, isNull);
+    expect(server.requests.last['role'], isNull);
+    await expectLater(api.roleSet('u-nobody-0003', MikiRole.admin), throwsA(isA<AdminException>().having((e) => e.message, 'message', contains('немає'))));
+  });
+
   Future<FakeAdminServer> open(WidgetTester t, {FakeAdminServer? server}) async {
     final s = server ?? FakeAdminServer();
     final api = AdminApi(backend: s.client, auth: () => signedIn('ZEDDY'));
@@ -132,7 +173,18 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     await t.pumpWidget(MaterialApp(
-      home: Scaffold(body: HikkaAdminPage(route: HikkaRoute(HikkaRouteKind.admin, 'admin'), scale: 1, api: api)),
+      home: Scaffold(
+        body: HikkaAdminPage(
+          route: HikkaRoute(HikkaRouteKind.admin, 'admin'),
+          scale: 1,
+          api: api,
+          debounce: Duration.zero,
+          findPeople: (q) async => [
+            for (final u in s.users.values)
+              if ('${u['handle']} ${u['name']}'.toLowerCase().contains(q.toLowerCase())) MikiUserCard.fromJson(u),
+          ],
+        ),
+      ),
     ));
     await t.pumpAndSettle();
     return s;
@@ -199,6 +251,58 @@ void main() {
     await t.tap(find.byKey(const ValueKey('admin-send')));
     await t.pumpAndSettle();
     expect(find.textContaining('потрібен тайтл'), findsOneWidget);
+  });
+
+  testWidgets('ключі відкритої бази: список, новий ключ показано раз, вимкнути', (t) async {
+    final server = await open(t);
+    final row = find.byKey(const ValueKey('apikey-0123456789abcdef'));
+    await t.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+    expect(find.descendant(of: row, matching: find.textContaining('читання, запис')), findsOneWidget);
+    // A new one: the name, moderation too
+    await t.scrollUntilVisible(find.byKey(const ValueKey('apikey-create')), 200, scrollable: find.byType(Scrollable).first);
+    await t.tap(find.byKey(const ValueKey('apikey-create')));
+    await t.pumpAndSettle();
+    expect(find.text('Назвіть сервіс, для якого ключ.'), findsOneWidget);
+    await t.enterText(find.descendant(of: find.byKey(const ValueKey('apikey-name')), matching: find.byType(TextField)), 'Anime Player');
+    await t.tap(find.byKey(const ValueKey('apikey-moderate')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('apikey-create')));
+    await t.pumpAndSettle();
+    expect(server.requests.last, {'action': 'apikey.create', 'name': 'Anime Player', 'scopes': ['write', 'moderate']});
+    expect(find.text('mk_${'a' * 48}'), findsOneWidget);
+    expect(find.byKey(const ValueKey('apikey-fedcba9876543210')), findsOneWidget);
+    // Switched off
+    await t.ensureVisible(row);
+    await t.tap(row);
+    await t.pumpAndSettle();
+    expect(server.keys.firstWhere((k) => k['id'] == '0123456789abcdef')['disabled'], isTrue);
+  });
+
+  testWidgets('ролі: хто має, надати через пошук, змінити й зняти', (t) async {
+    final server = await open(t);
+    expect(find.byKey(const ValueKey('role-u-zeddy-0001')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('role-u-zeddy-0001')), matching: find.byTooltip(MikiRole.admin.tooltip)), findsOneWidget);
+
+    await t.enterText(find.descendant(of: find.byKey(const ValueKey('role-find')), matching: find.byType(TextField)), 'оле');
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('role-found-u-olena-0002')));
+    await t.pumpAndSettle();
+    expect(find.text('@olena'), findsWidgets);
+    await t.tap(find.text('Модератор').last);
+    await t.pumpAndSettle();
+    expect(server.users['u-olena-0002']!['role'], 'moderator');
+    // Now among the holders, after the admin
+    final rows = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('role-u-'));
+    expect([for (final e in rows.evaluate()) (e.widget.key as ValueKey<String>).value], ['role-u-zeddy-0001', 'role-u-olena-0002']);
+
+    await t.tap(find.byKey(const ValueKey('role-u-olena-0002')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Зняти роль'));
+    await t.pumpAndSettle();
+    expect(server.users['u-olena-0002']!['role'], isNull);
+    expect(find.byKey(const ValueKey('role-u-olena-0002')), findsNothing);
+    // The search result stays, without the role
+    expect(find.byKey(const ValueKey('role-found-u-olena-0002')), findsOneWidget);
   });
 
   testWidgets('чужий акаунт: лише пояснення, без форми', (t) async {

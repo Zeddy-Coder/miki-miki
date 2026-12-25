@@ -44,14 +44,10 @@ class LogExport {
     return '${AppIdentity.packageName}_log_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}${two(t.second)}.txt';
   }
 
-  static Future<String?> _pickerSaver(String fileName, Uint8List bytes) {
-    return FilePicker.saveFile(
-      dialogTitle: 'Зберегти журнал',
-      fileName: fileName,
-      type: FileType.custom,
-      allowedExtensions: const ['txt', 'log'],
-      bytes: bytes,
-    );
+  static Future<String?> _pickerSaver(String fileName, Uint8List bytes) async {
+    final uri = await FilePicker.saveFile(dialogTitle: 'Зберегти журнал', fileName: fileName, bytes: bytes);
+    // A file on disk answers its path; Android's documents a content:// address (shown as it is)
+    return uri == null ? null : (uri.scheme == 'file' ? uri.toFilePath() : uri.toString());
   }
 
   /// Builds the report and offers to save the file. `extra` holds extra sections (live metrics, libmpv logs…).

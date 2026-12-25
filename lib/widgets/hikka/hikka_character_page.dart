@@ -203,7 +203,7 @@ class _HikkaCharacterPageState extends State<HikkaCharacterPage> {
                       key: ValueKey('voice-${a.person.slug}-${a.language}'),
                       scale: scale,
                       inset: pad,
-                      leading: HikkaAvatar(url: a.person.image, size: 42 * scale, scale: scale),
+                      leading: HikkaAvatar(url: a.person.image, size: 42 * scale, scale: scale, glyph: originalName(a.person.nameNative, a.person.nameEn)),
                       title: a.person.name,
                       subtitle: '${a.language} · ${a.anime} аніме',
                       titleLines: 1,
@@ -227,7 +227,7 @@ class _HikkaCharacterPageState extends State<HikkaCharacterPage> {
         final posterW = wide ? hikkaHeaderPosterWidth(scale, wide: true) : 112 * scale;
         final poster = SizedBox(
           width: posterW,
-          child: HikkaPoster(url: c.image, scale: scale, radius: 14, aspect: 112 / 158, icon: Symbols.person_rounded),
+          child: HikkaPoster(url: c.image, scale: scale, radius: 14, aspect: 112 / 158, icon: Symbols.person_rounded, glyph: originalName(c.nameJa, c.nameEn)),
         );
         return Padding(
           padding: EdgeInsets.fromLTRB(pad, 6 * scale, pad, 20 * scale),

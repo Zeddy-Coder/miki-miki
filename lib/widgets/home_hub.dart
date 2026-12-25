@@ -5,12 +5,17 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../constants/app_identity.dart';
 import '../services/app_updater.dart';
+import '../services/downloads/download_manager.dart';
+import '../services/hikka_auth.dart';
 import '../services/hikka_nav.dart';
+import '../services/storage_service.dart';
 import '../services/ui_theme_service.dart';
 import '../utils/platform_info.dart';
 import 'app_animation_kit.dart';
+import 'app_settings_dialog.dart' show AppSettingsDialog;
 import 'app_ui_kit.dart';
 import 'downloads/downloads_page.dart' show OfflineStrip;
+import 'hikka/hikka_common.dart' show HikkaAvatar;
 import 'hikka/hikka_hub.dart';
 import 'line_icons.dart';
 import 'local_library.dart';
@@ -85,6 +90,14 @@ class HomeHub extends StatefulWidget {
 
 class _HomeHubState extends State<HomeHub> {
   final HikkaNav _nav = HikkaNav.instance;
+
+  /// The side menu folded into the narrow rail (remembered between launches)
+  bool _rail = StorageService.getSidebarRail();
+
+  void _toggleRail() {
+    setState(() => _rail = !_rail);
+    StorageService.saveSidebarRail(_rail);
+  }
 
   @override
   void initState() {
@@ -198,6 +211,8 @@ class _HomeHubState extends State<HomeHub> {
       },
       settingsBuilder: widget.settingsBuilder,
       localLibraryBuilder: _localLibrary,
+      // With the side menu, downloads and settings are its items: "Профіль" does not repeat them
+      appInSidebar: !compact,
     ),
     );
 
@@ -300,75 +315,165 @@ class _HomeHubState extends State<HomeHub> {
 
   // ── Side menu (PC, wide screens) ─────────────────────────────────────────
 
+  /// The signed-in person at the top of the side menu (avatar and name; a guest sees a grey avatar and "Гість"): it is
+  /// the way to "Профіль", lit while that tab is open
+  Widget _profileItem(double scale, {required bool rail, required bool selected}) => ListenableBuilder(
+        listenable: HikkaAuth.instance,
+        builder: (context, _) {
+          final auth = HikkaAuth.instance;
+          final me = auth.signedIn ? auth.me : null;
+          final name = me?.username ?? '';
+          return AppNavItem(
+            key: const ValueKey('sidebar-profile'),
+            scale: scale,
+            rail: rail,
+            leading: HikkaAvatar(url: me?.avatar, size: (rail ? 28 : 30) * scale, scale: scale),
+            label: name.isNotEmpty ? name : 'Гість',
+            subtitle: name.isNotEmpty ? 'Профіль' : 'Увійти в Hikka',
+            fitLabel: false,
+            isSelected: selected,
+            onTap: () => _nav.setMain(MainTab.profile),
+          );
+        },
+      );
+
+  /// The side menu: the person (the way to "Профіль") with the fold button at the top, the tabs, then "Завантаження"
+  /// and "Налаштування" at the bottom (the only place for them on a wide screen: "Профіль" does not repeat them).
+  /// Folded ([_rail]) it is a narrow rail: icons with their labels under them.
   Widget _buildSidebar(double scale) {
+    final rail = _rail;
+    // "Завантаження" is a page over the tab: while it (or a page opened from it) is open, its item is the lit one
+    final bool downloads = _nav.routes.any((r) => r.kind == HikkaRouteKind.downloads);
+    final toggle = _SidebarToggle(scale: scale, rail: rail, onTap: _toggleRail);
+    final profile = _profileItem(scale, rail: rail, selected: !downloads && _nav.main == MainTab.profile);
     return AppSidebar(
       scale: scale,
-      header: Row(
-        children: [
-          // A temporary mark: a monogram. The mascot (a chibi mouse) will replace it when ready
-          Container(
-            width: 32 * scale,
-            height: 32 * scale,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: uiTheme.accentColor, borderRadius: uiTheme.borderRadius(9 * scale)),
-            child: Text(
-              'M',
-              style: TextStyle(fontFamily: 'Arial', color: uiTheme.onAccent, fontSize: 18 * scale, fontWeight: FontWeight.w800, height: 1),
-            ),
-          ),
-          SizedBox(width: 10 * scale),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      rail: rail,
+      width: rail ? AppSidebar.railWidth : 220,
+      // The person's tile lines up with the items; the fold button is a small control beside it (on the rail above it)
+      headerPadding: EdgeInsets.only(bottom: 8 * scale),
+      header: rail
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [Center(child: toggle), SizedBox(height: 4 * scale), profile],
+            )
+          : Row(
               children: [
-                Text(
-                  AppIdentity.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontFamily: 'Arial', color: uiTheme.textPrimary, fontSize: 16 * scale, fontWeight: FontWeight.bold),
-                ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    AppIdentity.tagline,
-                    maxLines: 1,
-                    style: TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: 11 * scale),
-                  ),
-                ),
+                Expanded(child: profile),
+                SizedBox(width: 4 * scale),
+                Padding(padding: EdgeInsets.only(bottom: 4 * scale), child: toggle),
               ],
             ),
-          ),
-        ],
-      ),
       footer: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: rail ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
         children: [
-          AppNavItem(
-            scale: scale,
-            icon: Symbols.settings_rounded,
-            label: 'Налаштування',
-            onTap: () => widget.onOpenSettings(),
+          ListenableBuilder(
+            listenable: DownloadManager.instance,
+            builder: (context, _) {
+              final m = DownloadManager.instance;
+              final bool active = m.pending.any((i) => i.isActive);
+              final double? f = m.current?.fraction;
+              return AppNavItem(
+                key: const ValueKey('sidebar-downloads'),
+                scale: scale,
+                rail: rail,
+                icon: Symbols.download_rounded,
+                label: 'Завантаження',
+                isSelected: downloads,
+                // Something downloads: the current episode's percent beside the label, on the rail a dot
+                trailing: !rail && active && f != null ? '${(f * 100).floor()} %' : null,
+                dot: rail && active,
+                onTap: _nav.openDownloads,
+              );
+            },
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([_updater.state, _updater.download]),
+            builder: (context, _) {
+              // An update (found, loading, ready): a dot on the gear, the state in the hint, and settings open on
+              // "Про застосунок"
+              final String? update = UpdatePrompt.statusLine(_updater);
+              final item = AppNavItem(
+                key: const ValueKey('sidebar-settings'),
+                scale: scale,
+                rail: rail,
+                icon: Symbols.settings_rounded,
+                label: 'Налаштування',
+                dot: update != null,
+                onTap: () => widget.onOpenSettings(tab: update != null ? AppSettingsDialog.tabAbout : null),
+              );
+              return update == null ? item : Tooltip(message: update, child: item);
+            },
           ),
           Padding(
-            padding: EdgeInsets.only(left: 8 * scale, top: 4 * scale),
+            padding: EdgeInsets.only(left: rail ? 0 : 8 * scale, top: 4 * scale),
             child: Text(
               'v${AppIdentity.version}',
-              style: TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: 11 * scale),
+              textAlign: rail ? TextAlign.center : TextAlign.start,
+              style: TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: (rail ? 10 : 11) * scale),
             ),
           ),
         ],
       ),
       children: [
+        // "Профіль" is the person's tile at the top
         for (final tab in MainTab.values)
-          AppNavItem(
+          if (tab != MainTab.profile) AppNavItem(
             scale: scale,
+            rail: rail,
             icon: HomeHub.iconOf(tab),
             label: tab.label,
-            isSelected: _nav.main == tab,
+            isSelected: !downloads && _nav.main == tab,
             onTap: () => _nav.setMain(tab),
           ),
       ],
+    );
+  }
+}
+
+/// The side menu's fold button: folds it into the narrow rail (icons with their labels under them) and back
+class _SidebarToggle extends StatelessWidget {
+  final double scale;
+  final bool rail;
+  final VoidCallback onTap;
+
+  const _SidebarToggle({required this.scale, required this.rail, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = uiTheme.borderRadius(8 * scale);
+    final String hint = rail ? 'Розгорнути бічну панель' : 'Згорнути бічну панель';
+    return Tooltip(
+      message: hint,
+      child: Semantics(
+        button: true,
+        label: hint,
+        excludeSemantics: true,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: r,
+          child: InkWell(
+            key: const ValueKey('sidebar-toggle'),
+            borderRadius: r,
+            splashColor: Colors.transparent,
+            highlightColor: uiTheme.touchHighlight,
+            hoverColor: Colors.transparent,
+            onTap: onTap,
+            child: AppHover(
+              radius: r,
+              child: SizedBox(
+                width: 30 * scale,
+                height: 30 * scale,
+                child: Icon(
+                  rail ? Symbols.left_panel_open_rounded : Symbols.left_panel_close_rounded,
+                  size: 19 * scale,
+                  color: uiTheme.textDarkMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

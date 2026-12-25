@@ -299,9 +299,9 @@ class RemoteDriver extends ChangeNotifier {
     _groupId = launch.group.id;
     _stickyHoster = null;
     _stickyHeight = null;
-    store.setPreferredGroup(launch.title.animeKey, launch.group.id);
+    if (launch.remember) store.setPreferredGroup(launch.title.animeKey, launch.group.id);
     onSession?.call();
-    await open(launch.startIndex, saveCurrent: false);
+    await open(launch.startIndex, startAt: launch.startAt, saveCurrent: false);
   }
 
   /// Opens episode [i] of the current queue. [startAt] is where to start (otherwise from the saved place, and if there is none, from the start).

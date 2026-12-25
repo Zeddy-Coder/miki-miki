@@ -7,6 +7,7 @@ import '../services/mpv_reader.dart';
 import '../services/remote_driver.dart';
 import '../services/seek_preview_service.dart';
 import '../services/thumbnail_service.dart';
+import '../services/sources/extractors.dart' show hosterLabel;
 import '../utils/formatters.dart';
 import 'app_animation_kit.dart';
 import 'app_media_thumbnail.dart';
@@ -599,7 +600,7 @@ class _SidePanelState extends State<SidePanel> {
       return [
         _buildInfoRow(scale, 'Серія', rd.session!.displayTitle(rd.index)),
         _buildInfoRow(scale, 'Озвучка', rd.group?.label ?? '—'),
-        _buildInfoRow(scale, 'Плеєр', rd.hoster.isEmpty ? '—' : rd.hoster),
+        _buildInfoRow(scale, 'Плеєр', rd.hoster.isEmpty ? '—' : hosterLabel(rd.hoster)),
       ];
     }
     return [_buildInfoRow(scale, 'Шлях', widget.player.state.playlist.medias.firstOrNull?.uri ?? 'Невідомо')];

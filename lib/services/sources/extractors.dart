@@ -150,6 +150,9 @@ class AshdiExtractor extends VideoExtractor {
 ///  1) an inline script `atob("…")` → stream XOR (a seed + a 32-byte key inside the block itself) → JS code;
 ///  2) in it `rawVideo = f("…")`, where `f` is base64 + XOR with a static key string (the key is in the code too).
 /// So no JS engine is needed: repeating two arithmetic operations is enough.
+/// A player's name as people read it: MoonAnime by its full name (the hoster's key stays «Moon» in settings and order)
+String hosterLabel(String name) => name.toLowerCase() == 'moon' ? 'MoonAnime' : name;
+
 class MoonExtractor extends VideoExtractor {
   const MoonExtractor();
 
@@ -349,6 +352,9 @@ class MoonExtractor extends VideoExtractor {
     return [for (final e in data.entries) one(e.key, e.value, 1)].join(', ');
   }
 
+  /// The episode's file is gone on MoonAnime's side: no other way to it there either (the player page fails the same)
+  static const String moonGone = 'MoonAnime не віддає цю серію: її файл недоступний на їхньому сервері';
+
   /// Video via the Premium API: a direct HLS link, subtitles and timestamps without parsing the player page
   static Future<List<Video>> _viaApi(SourceHttp http, Uri uri, String slug, String key) async {
     final h = {'Authorization': 'Bearer $key', 'Accept': 'application/json'};
@@ -361,16 +367,32 @@ class MoonExtractor extends VideoExtractor {
     }
     final hls = (data['video'] as Map?)?['hls'] as Map?;
     final url = (hls?['url'] as String?) ?? (hls?['cloud_url'] as String?);
-    if (url == null || url.isEmpty) throw const SourceException(SourceErrorKind.badResponse, 'Moon API: у відповіді немає HLS-посилання');
+    // MoonAnime's older uploads have no HLS: a file a quality (webm). Some of those files are gone on its side (its
+    // server answers 500): then the episode can't be played from MoonAnime at all — said so, not «the page changed»
+    final v = data['video'] as Map?;
+    final direct = [
+      for (final q in const ['1080p', '720p', '480p'])
+        if (v?[q] case final String u when u.startsWith('https://')) (q, u),
+    ];
+    if ((url == null || url.isEmpty) && direct.isEmpty) throw const SourceException(SourceErrorKind.badResponse, 'Moon API: у відповіді немає HLS-посилання');
     final subs = <Track>[
       for (final s in (data['subtitles'] as List? ?? const []))
         if (s is Map && (s['url'] as String?)?.isNotEmpty == true) Track(s['url'] as String, subtitleLang('${s['label'] ?? s['lang'] ?? ''}')),
     ];
     final skips = <TimeStamp>[];
+    var copied = 0;
     try {
       final sk = await _apiGet(http, 'skips/video/$enc', h);
       for (final e in (sk['skips'] as List? ?? const [])) {
         if (e is! Map) continue;
+        // Moon also serves AniSkip's and Anime Skip's times, as they are — marked on another release (another length),
+        // not on this video. Those are not the site's own: the app takes them from those bases itself and moves them
+        // onto this video; taken here as exact, they gave a "false start" (Attack on Titan 14: a 16 s «opening» at
+        // 0:00) and a late opening, and taught a wrong shift
+        if (RegExp(r'^ani.?skip$', caseSensitive: false).hasMatch('${e['source'] ?? ''}'.trim())) {
+          copied++;
+          continue;
+        }
         final s = (e['start_sec'] as num?)?.toDouble() ?? ((e['start_ms'] as num?)?.toDouble() ?? -1) / 1000;
         final en = (e['end_sec'] as num?)?.toDouble() ?? ((e['end_ms'] as num?)?.toDouble() ?? -1) / 1000;
         if (s < 0 || en <= s) continue;
@@ -379,8 +401,19 @@ class MoonExtractor extends VideoExtractor {
     } on SourceException catch (e) {
       SourceLog.add('Moon API: таймкоди недоступні (${e.detail})');
     }
-    SourceLog.add('Moon API: $slug, субтитрів ${subs.length}, пропусків ${skips.length}');
+    SourceLog.add('Moon API: $slug, субтитрів ${subs.length}, пропусків ${skips.length}${copied > 0 ? ' (ще $copied з AniSkip / Anime Skip не взято як таймкоди сайту)' : ''}');
     final playHeaders = {'Referer': 'https://${uri.host}/', 'User-Agent': kBrowserUserAgent, ...HlsProxy.browserDefaults};
+    if (url == null || url.isEmpty) {
+      final probe = await http.get(direct.first.$2, headers: {...playHeaders, 'Range': 'bytes=0-0'}, throwOnError: false);
+      if (probe.status >= 400) {
+        throw SourceException(SourceErrorKind.notFound, '$moonGone (${probe.status})', status: probe.status, note: '$moonGone. Оберіть іншу озвучку чи джерело.');
+      }
+      SourceLog.add('Moon API: $slug — файли без HLS (${direct.map((d) => d.$1).join(', ')})');
+      return [
+        for (final (q, u) in direct)
+          Video(url: u, title: q, resolution: int.tryParse(q.replaceAll('p', '')), headers: playHeaders, subtitleTracks: subs, timestamps: skips),
+      ];
+    }
     final out = await videosFromPlaylist(http, url, playHeaders: playHeaders, subtitles: subs, timestamps: skips);
     return _viaProxy(out);
   }
@@ -394,6 +427,7 @@ class MoonExtractor extends VideoExtractor {
       try {
         return await _viaApi(http, uri, slug, key);
       } on SourceException catch (e) {
+        if (e.detail.startsWith(moonGone)) rethrow;
         // The key does not work, the quota is exhausted or the API is unavailable: the player still opens by parsing the
         // page. Whose key it was tells what to fix: the settings field or the backend's
         final own = SourcePrefs.instance.moonKey.isNotEmpty;

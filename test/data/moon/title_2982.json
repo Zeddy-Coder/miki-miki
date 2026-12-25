@@ -1,0 +1,56 @@
+{
+ "title": {
+  "id": 2982,
+  "title": "Аватар: Останній захисник",
+  "original": "Avatar: The Last Airbender",
+  "year": 2005,
+  "poster": "https://s.moonanime.net/images/poster_4058.webp",
+  "episodes": 6,
+  "total": 20,
+  "kind": "",
+  "genres": [
+   "Фентезі",
+   "Пригоди",
+   "Комедія",
+   "Сімейний"
+  ],
+  "age": "+13",
+  "updated": "2026-12-22T17:13:21.491952+00:00",
+  "extra": true,
+  "synonyms": [
+   "Аватар: Легенда про Аанґа"
+  ],
+  "description": "Світ поділений на чотири Нації: Води, Землі, Повітря й Вогню. У кожної Нації є людина, яка володіє здібностями керувати своєю стихією. Вони називають себе магами Води, Землі, Вогню і Повітря. Найсильніший Володар світу і єдиний, хто може керувати всіма чотирма стихіями, Аватар, воскресає для кожного Народу раз на сто років.\nКоли жорстока Нація Вогню загрожує поневолити Нації Води, Землі і Повітря, запеклому й пустотливому хлопчиську належить зустріти свою долю, долю Аватара, обраного, якому судилося відновити рівновагу в світі.",
+  "studios": [
+   "Nickelodeon Animation Studios"
+  ],
+  "imdb": "tt0417299",
+  "ongoing": false,
+  "videos": [
+   {
+    "slug": "vt4bx1f63s2whj",
+    "season": 1,
+    "episode": 1,
+    "studio": "QTV AI Remaster",
+    "sub": false,
+    "title": null
+   },
+   {
+    "slug": "8pnsrfvazy3lltms7dmagji",
+    "season": 1,
+    "episode": 2,
+    "studio": "QTV AI Remaster",
+    "sub": false,
+    "title": null
+   },
+   {
+    "slug": "eixkj3d9kodtdt",
+    "season": 1,
+    "episode": 3,
+    "studio": "QTV AI Remaster",
+    "sub": false,
+    "title": null
+   }
+  ]
+ }
+}

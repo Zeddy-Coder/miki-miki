@@ -1,0 +1,43 @@
+{
+ "mal_id": 1535,
+ "title_native": "デスノート",
+ "title_ja": "Death Note",
+ "title_en": "Death Note",
+ "ost": [
+  {
+   "index": 1,
+   "title": "What's up, people?!",
+   "author": "Maximum",
+   "spotify": null,
+   "ost_type": "opening"
+  },
+  {
+   "index": 2,
+   "title": "the WORLD",
+   "author": "Nightmare",
+   "spotify": "https://open.spotify.com/track/1g0SlTCGN9j3OicWHfSKEn",
+   "ost_type": "opening"
+  },
+  {
+   "index": 1,
+   "title": "Alumina",
+   "author": "Nightmare",
+   "spotify": "https://open.spotify.com/track/1rIe54Dy1FYOZl3bQ0FQeN",
+   "ost_type": "ending"
+  },
+  {
+   "index": 2,
+   "title": "Zetsubō Billy",
+   "author": "Maximum",
+   "spotify": null,
+   "ost_type": "ending"
+  },
+  {
+   "index": 3,
+   "title": "Coda ~ Death Note",
+   "author": "Yoshihisa",
+   "spotify": "https://open.spotify.com/track/6TlfnlSiU3aEyuLfDDh9y7",
+   "ost_type": "ending"
+  }
+ ]
+}

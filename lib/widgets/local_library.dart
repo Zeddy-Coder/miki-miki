@@ -190,11 +190,10 @@ class _LocalLibraryState extends State<LocalLibrary> {
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowMultiple: true,
         allowedExtensions: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'ts', 'm4v', 'm3u', 'm3u8', 'pls'],
       );
-      if (result != null && result.files.isNotEmpty) {
-        final paths = result.files.where((f) => f.path != null).map((f) => f.path!).toList();
+      if (result.isNotEmpty) {
+        final paths = result.where((f) => f.path != null).map((f) => f.path!).toList();
         if (paths.length == 1) {
           widget.onOpenFile(paths.first);
         } else if (paths.length > 1) {

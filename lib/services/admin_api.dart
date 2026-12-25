@@ -1,3 +1,4 @@
+import '../models/miki_profile_models.dart';
 import 'backend_client.dart';
 import 'hikka_auth.dart';
 
@@ -158,6 +159,8 @@ class AdminApi {
         (403, _) => 'Цей акаунт Hikka не має доступу до адмін-панелі.',
         (401, 'no_hikka_token' || 'bad_hikka_token') => 'Hikka не підтвердила вхід. Увійдіть в акаунт знову.',
         (401, _) => 'Сервер не визнав сесію застосунку. Спробуйте ще раз.',
+        (404, 'not_found') => 'Такого користувача в Miki Miki немає.',
+        (400, 'bad_request') => 'Сервер не зрозумів запит.',
         (404, _) => 'На сервері ще немає адмін-функції: розгорніть tools/backend/admin.ts (firebase deploy --only functions,hosting).',
         (429, _) => 'Забагато запитів. Зачекайте хвилину.',
         (400, 'title_and_body_required') => 'Потрібні заголовок і текст.',
@@ -197,4 +200,60 @@ class AdminApi {
     if (items is! List) return const [];
     return [for (final x in items) if (x is Map) AdminLogEntry.fromJson(x.cast<String, dynamic>())];
   }
+
+  /// Miki Miki's admins and moderators
+  Future<List<MikiUserCard>> roleList() async {
+    final j = await _call('role.list');
+    final items = j['items'];
+    if (items is! List) return const [];
+    return [for (final x in items) if (x is Map) MikiUserCard.fromJson(x)];
+  }
+
+  /// Gives [uid] the [role] (null takes it away); the server answers with the person as they are now
+  Future<MikiUserCard> roleSet(String uid, MikiRole? role) async {
+    final j = await _call('role.set', {'uid': uid, 'role': role?.name});
+    final u = j['user'];
+    return u is Map ? MikiUserCard.fromJson(u) : MikiUserCard(uid: uid, handle: '', role: role);
+  }
+
+  /// The open base's keys for other services (the keys themselves are not kept: only shown when made)
+  Future<List<AdminApiKey>> keyList() async {
+    final j = await _call('apikey.list');
+    final items = j['items'];
+    return [for (final x in (items is List ? items : const [])) if (x is Map) AdminApiKey.fromJson(Map<String, dynamic>.from(x))];
+  }
+
+  /// A new key for [name]: reads always, writes ([write]) and moderates ([moderate]) when asked. Returns the key itself
+  Future<({String key, AdminApiKey info})> keyCreate(String name, {bool write = true, bool moderate = false}) async {
+    final j = await _call('apikey.create', {'name': name, 'scopes': [if (write) 'write', if (moderate) 'moderate']});
+    return (key: '${j['key'] ?? ''}', info: AdminApiKey.fromJson(j));
+  }
+
+  Future<void> keyDisable(String id, {bool disabled = true}) => _call('apikey.disable', {'id': id, 'disabled': disabled});
+}
+
+/// A key of the open base, as the admin panel lists it
+class AdminApiKey {
+  final String id;
+  final String name;
+  final List<String> scopes;
+  final bool disabled;
+  final DateTime? usedAt;
+
+  const AdminApiKey({required this.id, required this.name, this.scopes = const [], this.disabled = false, this.usedAt});
+
+  factory AdminApiKey.fromJson(Map<String, dynamic> j) => AdminApiKey(
+        id: '${j['id'] ?? ''}',
+        name: '${j['name'] ?? ''}',
+        scopes: [for (final s in (j['scopes'] is List ? j['scopes'] as List : const [])) '$s'],
+        disabled: j['disabled'] == true,
+        usedAt: j['usedAt'] is num ? DateTime.fromMillisecondsSinceEpoch((j['usedAt'] as num).toInt()) : null,
+      );
+
+  /// «читання, запис, модерація»
+  String get scopesLabel => [
+        if (scopes.contains('read')) 'читання',
+        if (scopes.contains('write')) 'запис',
+        if (scopes.contains('moderate')) 'модерація',
+      ].join(', ');
 }

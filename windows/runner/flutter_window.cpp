@@ -2,6 +2,10 @@
 
 #include <optional>
 
+#include <flutter/standard_method_codec.h>
+
+#include <string>
+
 #include "flutter/generated_plugin_registrant.h"
 #include "media_controls.h"
 
@@ -28,6 +32,8 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   // Headphone / keyboard media buttons and the system media overlay
   media_controls_ = std::make_unique<MediaControls>(GetHandle(), flutter_controller_->engine()->messenger());
+  links_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "miki_miki/links", &flutter::StandardMethodCodec::GetInstance());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -44,6 +50,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   media_controls_ = nullptr;
+  links_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -69,6 +76,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case kMediaButtonMessage:
       if (media_controls_) media_controls_->HandleButtonMessage(wparam);
       return 0;
+    case WM_COPYDATA: {
+      const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (data && data->dwData == kLinkMessage && links_ && data->cbData < 4096) {
+        std::string link(static_cast<const char*>(data->lpData), data->cbData);
+        links_->InvokeMethod("deepLink", std::make_unique<flutter::EncodableValue>(link));
+        return TRUE;
+      }
+      break;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

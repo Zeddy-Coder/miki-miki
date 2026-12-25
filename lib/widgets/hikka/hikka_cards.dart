@@ -311,7 +311,7 @@ class HikkaCharacterCard extends StatelessWidget {
         child: AppHover(overlay: false, child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            HikkaPoster(url: character.image, scale: scale, icon: Symbols.person_rounded, radius: 12, aspect: plain ? 84 / 118 : 0.7),
+            HikkaPoster(url: character.image, scale: scale, icon: Symbols.person_rounded, radius: 12, aspect: plain ? 84 / 118 : 0.7, glyph: originalName(character.nameJa, character.nameEn)),
             SizedBox(height: (plain ? 5 : 7) * scale),
             // The name in a regular face, as under an anime card; the anime (a voiced role) in a grey line
             Text(
@@ -359,7 +359,7 @@ class HikkaPersonCard extends StatelessWidget {
         child: AppHover(overlay: false, child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            HikkaPoster(url: person.image, scale: scale, icon: Symbols.person_rounded),
+            HikkaPoster(url: person.image, scale: scale, icon: Symbols.person_rounded, glyph: originalName(person.nameNative, person.nameEn)),
             SizedBox(height: 7 * scale),
             Text(
               person.name,

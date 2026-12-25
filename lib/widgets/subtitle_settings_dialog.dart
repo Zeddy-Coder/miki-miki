@@ -111,9 +111,9 @@ class _SubtitleSettingsDialogState extends State<SubtitleSettingsDialog> {
   Future<void> _pickCustomFontFile() async {
     try {
       final result = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['ttf', 'otf']);
-      if (result != null && result.files.isNotEmpty && result.files.first.path != null) {
-        final path = result.files.first.path!;
-        final fileName = result.files.first.name.split('.').first;
+      if (result.isNotEmpty && result.first.path != null) {
+        final path = result.first.path!;
+        final fileName = result.first.name.split('.').first;
         StorageService.addCustomFont(path);
         setState(() {
           _customFonts = StorageService.getCustomFonts();

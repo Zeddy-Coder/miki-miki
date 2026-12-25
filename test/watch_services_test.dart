@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/models/hikka_models.dart';
 import 'package:miki_miki/models/source_models.dart';
 import 'package:miki_miki/services/episode_check.dart';
+import 'package:miki_miki/services/moon_catalog.dart';
 import 'package:miki_miki/services/source_prefs.dart';
 import 'package:miki_miki/services/source_registry.dart';
 import 'package:miki_miki/services/sources/source_http.dart';
@@ -276,6 +277,42 @@ void main() {
       for (final no in ['Серія 5', '5 серія', 'Episode 5', 'Серія 12. Special Training', 'Ovaltine', 'Новий фільмовий світ', 'Сезон 2 · Серія 3', '']) {
         expect(looksLikeExtra(no), isFalse, reason: no);
       }
+    });
+  });
+
+  group('серії MoonAnime поверх Mikai', () {
+    MoonVideo v(int n, String studio, {bool sub = false, int season = 1}) => MoonVideo(slug: 'm$studio$n${sub ? 's' : ''}', season: season, episode: n, studio: studio, sub: sub);
+    WatchGroup g(String label, {bool sub = false}) =>
+        WatchGroup(id: 'mikai|1|$label', sourceId: 'mikai', label: label, isSub: sub, episodes: [for (int i = 1; i <= 22; i++) ep(i, voice: label)]);
+    final moon = MoonTitle(base: const MoonExtra(id: 1, title: 'Вінець гріхів'), videos: [
+      for (int i = 1; i <= 24; i++) v(i, 'UkrDUB'),
+      for (int i = 1; i <= 23; i++) v(i, 'UAMAX'),
+      for (int i = 1; i <= 23; i++) v(i, 'Glass Moon', sub: true),
+    ]);
+
+    test('спешли 23 і 24 тієї ж озвучки додаються в кінець, плеєром MoonAnime', () {
+      final r = WatchService.withMoonEpisodes(g('UkrDUB'), moon);
+      expect(r.episodes.map((e) => e.number), [for (int i = 1; i <= 24; i++) i.toDouble()]);
+      expect(r.episodes.last.url, 'https://moonanime.art/iframe/mUkrDUB24/');
+      expect(r.id, 'mikai|1|UkrDUB');
+    });
+
+    test('інша озвучка, субтитри замість озвучки, назва з пробілом', () {
+      expect(WatchService.withMoonEpisodes(g('Інші'), moon).episodes, hasLength(22));
+      expect(WatchService.withMoonEpisodes(g('UAMAX'), moon).episodes.map((e) => e.number).last, 23);
+      expect(WatchService.withMoonEpisodes(g('UkrDUB', sub: true), moon).episodes, hasLength(22));
+      expect(WatchService.withMoonEpisodes(g('GlassMoon (суб.)', sub: true), moon).episodes, hasLength(23));
+    });
+
+    test('ті самі серії з іншою нумерацією (Mikai 0–14, MoonAnime 1–15): нічого не додається', () {
+      final g0 = WatchGroup(id: 'mikai|1|FanVoxUA', sourceId: 'mikai', label: 'FanVoxUA', episodes: [for (int i = 0; i <= 14; i++) ep(i, voice: 'FanVoxUA')]);
+      final m = MoonTitle(base: const MoonExtra(id: 3, title: 'Пройдисвіти'), videos: [for (int i = 1; i <= 15; i++) v(i, 'FanVoxUA')]);
+      expect(WatchService.withMoonEpisodes(g0, m).episodes, hasLength(15));
+    });
+
+    test('кілька сезонів у MoonAnime: нічого не додається', () {
+      final two = MoonTitle(base: const MoonExtra(id: 2, title: 'x'), videos: [v(23, 'UkrDUB'), v(1, 'UkrDUB', season: 2)]);
+      expect(WatchService.withMoonEpisodes(g('UkrDUB'), two).episodes, hasLength(22));
     });
   });
 

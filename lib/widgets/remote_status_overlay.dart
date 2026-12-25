@@ -3,6 +3,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../services/remote_driver.dart';
 import '../services/ui_theme_service.dart';
+import '../services/sources/extractors.dart' show hosterLabel;
 import 'app_animation_kit.dart';
 import 'app_ui_kit.dart';
 
@@ -62,7 +63,7 @@ class RemoteStatusOverlay extends StatelessWidget {
 
   String _loadingText() {
     if (driver.phase == RemotePhase.opening) {
-      final h = driver.hoster;
+      final h = hosterLabel(driver.hoster);
       if (h.isEmpty) return 'Запускаю відео…';
       return driver.attempt > 1 ? 'Пробую інший плеєр — $h…' : 'Запускаю $h…';
     }

@@ -1,0 +1,36 @@
+{
+ "mal_id": 34599,
+ "title_native": "メイドインアビス",
+ "title_ja": "Made in Abyss",
+ "title_en": "Made in Abyss",
+ "ost": [
+  {
+   "index": 1,
+   "title": "Deep in Abyss",
+   "author": "Riko",
+   "spotify": "https://open.spotify.com/track/01HcvUGKvU9Czl4z3A4sQI",
+   "ost_type": "opening"
+  },
+  {
+   "index": 1,
+   "title": "Deep in Abyss",
+   "author": "Riko",
+   "spotify": "https://open.spotify.com/track/01HcvUGKvU9Czl4z3A4sQI",
+   "ost_type": "ending"
+  },
+  {
+   "index": 2,
+   "title": "Tabi no Hidarite, Saihate no Migite (旅の左手、最果ての右手)",
+   "author": "Riko",
+   "spotify": null,
+   "ost_type": "ending"
+  },
+  {
+   "index": 3,
+   "title": "Tabi no Hidarite, Saihate no Migite (旅の左手、最果ての右手)",
+   "author": "Riko",
+   "spotify": null,
+   "ost_type": "ending"
+  }
+ ]
+}

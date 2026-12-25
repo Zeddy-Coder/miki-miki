@@ -54,6 +54,9 @@ class ContinueWatching {
   /// Prefix of the Hikka title key in `WatchStore` (`hikka:<slug>`)
   static const String prefix = 'hikka:';
 
+  /// The store key of a title by its slug: `hikka:<slug>`, or `moon:<id>` for a MoonAnime title (`moon-<id>`)
+  static String keyOfSlug(String slug) => slug.startsWith('moon-') ? 'moon:${slug.substring(5)}' : '$prefix$slug';
+
   /// Label by episode key: "3" → "Серія 3", "3.5" → "Серія 3.5", "s2e5" → "Сезон 2 · серія 5", "i7" → "Серія 7"
   static String? episodeCaption(String epKey) {
     final season = RegExp(r'^s(\d+)e(.+)$').firstMatch(epKey);
@@ -73,13 +76,19 @@ class ContinueWatching {
   /// The ordinal number "i7" is shown as "7"
   static String _number(String key) => key.startsWith('i') ? key.substring(1) : key;
 
-  /// Hikka titles with recent views: (slug, last opened episode, when), newest first
+  /// Hikka's (and MoonAnime's) titles with recent views: (slug, last opened episode, when), newest first
   static List<(String slug, String? epKey, DateTime at)> recent({WatchStore? store, int limit = 12}) {
     final s = store ?? WatchStore.instance;
     final out = <(String, String?, DateTime)>[];
     for (final key in s.recentTitles(limit: 400)) {
-      if (!key.startsWith(prefix)) continue;
-      final slug = key.substring(prefix.length);
+      final String slug;
+      if (key.startsWith(prefix)) {
+        slug = key.substring(prefix.length);
+      } else if (key.startsWith('moon:')) {
+        slug = 'moon-${key.substring(5)}';
+      } else {
+        continue;
+      }
       if (slug.isEmpty) continue;
       final last = s.last(key);
       if (last == null) continue;
@@ -103,7 +112,7 @@ class ContinueWatching {
   static String availabilitySignature({WatchStore? store}) {
     final s = store ?? WatchStore.instance;
     return [for (final r in recent(store: s, limit: 24)) () {
-      final d = dubOf(s, '$prefix${r.$1}');
+      final d = dubOf(s, keyOfSlug(r.$1));
       return '${r.$1}:${d.$1}:${d.$3}';
     }()].join(',');
   }
@@ -124,7 +133,7 @@ class ContinueWatching {
       if (n >= max) break;
       final a = it.anime;
       if (!a.isOngoing) continue;
-      final key = '$prefix${a.slug}';
+      final key = keyOfSlug(a.slug);
       final gid = (s.last(key)?.groupId ?? '').isNotEmpty ? s.last(key)!.groupId : s.preferredGroup(key);
       if (gid == null || gid.isEmpty) continue;
       final av = s.available(key);
@@ -174,8 +183,8 @@ class ContinueWatching {
       if (a.isAdult && !allowAdult) continue;
       if (!seen.add(a.slug)) continue;
       final l = local[a.slug];
-      final done = s.watched('$prefix${a.slug}').length;
-      final dub = dubOf(s, '$prefix${a.slug}');
+      final done = s.watched(keyOfSlug(a.slug)).length;
+      final dub = dubOf(s, keyOfSlug(a.slug));
       // Hikka progress is ahead of the local one (watched on the site): the label and continuation follow it
       final localNum = int.tryParse((l?.$2 ?? '').replaceAll(RegExp(r'^s\d+e'), '')) ?? 0;
       out.add(ContinueItem(
@@ -206,19 +215,19 @@ class ContinueWatching {
       if (anime == null) continue;
       if (anime.isAdult && !allowAdult) continue;
       final total = anime.episodesTotal ?? 0;
-      final done = s.watched('$prefix${extra[i].$1}').length;
+      final done = s.watched(keyOfSlug(extra[i].$1)).length;
       if (anime.status == 'finished' && total > 0 && done >= total) continue;
       // Titles from other lists (planned, on hold…) do not count as "not in list"
-      final inList = user.signedIn && myList.statusOf(extra[i].$1) != null;
+      final inList = extra[i].$1.startsWith('moon-') || (user.signedIn && myList.statusOf(extra[i].$1) != null);
       out.add(ContinueItem(
         anime: anime,
         episodeKey: extra[i].$2,
         at: extra[i].$3,
         notInList: !inList,
         watched: done,
-        dubCount: dubOf(s, '$prefix${extra[i].$1}').$1,
-        dubPrev: dubOf(s, '$prefix${extra[i].$1}').$3,
-        dubName: dubOf(s, '$prefix${extra[i].$1}').$2,
+        dubCount: dubOf(s, keyOfSlug(extra[i].$1)).$1,
+        dubPrev: dubOf(s, keyOfSlug(extra[i].$1)).$3,
+        dubName: dubOf(s, keyOfSlug(extra[i].$1)).$2,
       ));
     }
     out.sort((a, b) => b.at.compareTo(a.at));

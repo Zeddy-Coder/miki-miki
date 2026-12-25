@@ -95,6 +95,12 @@ class RemoteLaunch {
   /// What Hikka says about the episode count: the player uses it to show where numbering may not match
   final HikkaEpisodeInfo? hikka;
 
+  /// Where to start the episode (else from the saved place)
+  final Duration? startAt;
+
+  /// Whether the dub becomes the title's chosen one (a link opened to check a moment does not choose for the person)
+  final bool remember;
+
   const RemoteLaunch({
     required this.title,
     required this.group,
@@ -102,6 +108,8 @@ class RemoteLaunch {
     this.epKey,
     this.poster,
     this.hikka,
+    this.startAt,
+    this.remember = true,
   });
 
   RemoteSession get session => RemoteSession.fromGroup(

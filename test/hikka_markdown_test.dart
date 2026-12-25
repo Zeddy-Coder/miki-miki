@@ -24,6 +24,21 @@ void main() {
       expect(spans('Привіт, світе'), [const MdSpan('Привіт, світе')]);
     });
 
+    test('вбудовані спойлери: ||так|| (Miki Miki) і :spoiler[так] (Hikka); відкриваються разом, у plain — «[спойлер]»', () {
+      final a = spans('Кінець: ||**Фрірен** жива||, далі.');
+      expect(a[0], const MdSpan('Кінець: '));
+      expect([for (final x in a) if (x.spoiler != 0) x.text], ['Фрірен', ' жива']);
+      expect(a.where((x) => x.spoiler != 0).map((x) => x.spoiler).toSet(), hasLength(1), reason: 'one spoiler, all its parts open together');
+      expect(a.firstWhere((x) => x.text == 'Фрірен').bold, isTrue);
+      final h = spans(':spoiler[очікувала на розбір [польотів] після 9 серії] і все');
+      expect(h.first.text, 'очікувала на розбір [польотів] після 9 серії');
+      expect(h.first.spoiler, isNot(0));
+      expect(h.last, const MdSpan(' і все'));
+      expect(spans('a || b')[0].text, 'a || b', reason: 'unclosed — text');
+      expect(spans(':spoiler[без кінця')[0].text, ':spoiler[без кінця');
+      expect(HikkaMarkdown.plain(':spoiler[секрет] ок ||ще||'), '[спойлер] ок [спойлер]');
+    });
+
     test('посилання з підказкою', () {
       final s = spans('Див. [Фрірен](https://hikka.io/characters/frieren-7f706c "Фрірен") тут');
       expect(s, [

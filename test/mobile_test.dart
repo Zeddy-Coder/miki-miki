@@ -1120,7 +1120,9 @@ void main() {
       await loadHikka(tester);
       expect(HomeHub.isCompact(tester.element(find.byType(HomeHub))), isFalse);
       expect(tester.takeException(), isNull);
-      expect(find.text('Miki Miki'), findsOneWidget);
+      // The side menu: the person at the top (the way to "Профіль"), then the tabs
+      expect(find.byKey(const ValueKey('sidebar-profile')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-downloads')), findsOneWidget);
       await shot(tester, 'm_home_landscape');
     });
 
@@ -1158,6 +1160,9 @@ void main() {
       expect(find.text('Локальна медіатека'), findsNothing);
       StorageService.saveLocalLibrary(true);
       await loadHikka(tester, rounds: 3);
+      // Under the sign-in form of a guest: scrolled to
+      await tester.ensureVisible(find.text('Локальна медіатека'));
+      await loadHikka(tester, rounds: 3);
       await tester.tap(find.text('Локальна медіатека'));
       await loadHikka(tester, rounds: 6);
       expect(tester.takeException(), isNull);
@@ -1167,7 +1172,7 @@ void main() {
       expect(HomeHub.backHandler!(), isTrue);
       await loadHikka(tester, rounds: 6);
       expect(find.text('Відкрити'), findsNothing);
-      expect(find.text('Гість'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guest-miki-form')), findsOneWidget);
     });
   });
 

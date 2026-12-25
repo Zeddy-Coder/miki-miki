@@ -181,6 +181,11 @@ class StorageService {
   /// Listener for the local media library switch: "Профіль" shows the item right away, without a restart
   static ValueListenable<bool> get localLibraryListenable => _localLibrary ??= ValueNotifier<bool>(getLocalLibrary());
 
+  // --- Side menu (PC, wide screens) ---
+  /// The side menu folded into a narrow rail: icons with their labels under them
+  static bool getSidebarRail({bool fallback = false}) => _cache['sidebar_rail'] as bool? ?? fallback;
+  static void saveSidebarRail(bool val) { _cache['sidebar_rail'] = val; _isDirty = true; }
+
   // --- Theme settings ---
   static String getThemeMode({String fallback = 'system'}) => _cache['theme_mode'] as String? ?? fallback;
   static void saveThemeMode(String mode) { _cache['theme_mode'] = mode; _isDirty = true; }

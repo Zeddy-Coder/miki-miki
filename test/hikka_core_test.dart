@@ -10,6 +10,7 @@ import 'package:miki_miki/services/hikka_images.dart';
 import 'package:miki_miki/services/hikka_nav.dart';
 import 'package:miki_miki/services/hikka_pager.dart';
 import 'package:miki_miki/services/hikka_prefs.dart';
+import 'package:miki_miki/widgets/hikka/hikka_common.dart' show nameSign, originalName;
 
 import 'support/hikka_fakes.dart';
 
@@ -823,6 +824,15 @@ void main() {
   });
 
   // ── Images ─────────────────────────────────────────────────────────────────
+
+  test('без фото — оригінальне ім’я (інакше латинське), велика перша буква', () {
+    expect(originalName(' 加藤 壮 ', 'Sou Katou'), '加藤 壮');
+    expect(originalName('', 'frieren'), 'frieren');
+    expect(originalName(null, '  '), isNull);
+    expect(nameSign('加藤 壮'), '加');
+    expect(nameSign('차 명준'), '차');
+    expect(nameSign('frieren'), 'F');
+  });
 
   group('Зображення', () {
     test('зменшена копія лише для cdn.hikka.io; кроки ширини', () {

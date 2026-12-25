@@ -16,6 +16,7 @@ import '../services/log_export.dart';
 import '../services/orientation_policy.dart';
 import '../services/hikka_auth.dart';
 import '../services/hikka_nav.dart';
+import '../services/skips/miki_skips.dart';
 import '../services/storage_service.dart';
 import '../services/watch_service.dart';
 import '../services/system_fonts.dart';
@@ -1240,7 +1241,7 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                             subtitle: 'Файл .ttf або .otf',
                             onTap: () async {
                               final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['ttf', 'otf']);
-                              final path = res?.files.first.path;
+                              final path = res.isEmpty ? null : res.first.path;
                               if (path == null) return;
                               final name = await _importFonts([path]);
                               if (name != null && mounted) {
@@ -1258,8 +1259,8 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                               final paths = <String>[];
                               if (Platform.isAndroid) {
                                 // Android does not let us read folders directly: we pick several files at once
-                                final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['ttf', 'otf'], allowMultiple: true);
-                                paths.addAll([for (final f in res?.files ?? const <PlatformFile>[]) if (f.path != null) f.path!]);
+                                final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['ttf', 'otf']);
+                                paths.addAll([for (final f in res) if (f.path != null) f.path!]);
                               } else {
                                 final dir = await FilePicker.getDirectoryPath();
                                 if (dir == null) return;
@@ -1555,6 +1556,15 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                     onChanged: (v) => setState(() => _listenMobile = v),
                   ),
                 SettingsToggleRow(
+                  key: const ValueKey('share-skips'),
+                  scale: scale,
+                  icon: Symbols.share_rounded,
+                  title: 'Ділитися таймкодами',
+                  subtitle: 'Ваші позначки опенінґу й почуте аналізом звуку йдуть у відкриту базу Miki Miki для інших глядачів і плеєрів, на умовах CC BY-SA 4.0 (лише з акаунтом Miki Miki)',
+                  value: MikiSkips.shareOn,
+                  onChanged: (v) => setState(() => MikiSkips.shareOn = v),
+                ),
+                SettingsToggleRow(
                   scale: scale,
                   icon: Symbols.album_rounded,
                   title: 'Пісня опенінґу й ендінґу',
@@ -1796,6 +1806,16 @@ class _AppSettingsDialogState extends State<AppSettingsDialog> {
                   ),
                 ),
                 SizedBox(height: 16 * scale),
+                // Where the episodes come from: MoonAnime, before the rest (asked by its owner)
+                Text(
+                  'Серії й озвучення — MoonAnime',
+                  key: const ValueKey('about-moon'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontFamily: 'Arial', color: uiTheme.textPrimary, fontSize: 15 * scale, fontWeight: FontWeight.bold),
+                ),
+                SizedBox(height: 2 * scale),
+                Text('moonanime.art', style: TextStyle(fontFamily: 'Arial', color: uiTheme.accentColor, fontSize: 12.5 * scale)),
+                SizedBox(height: 14 * scale),
                 Container(
                   padding: EdgeInsets.all(14 * scale),
                   decoration: BoxDecoration(

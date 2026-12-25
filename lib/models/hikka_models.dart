@@ -498,6 +498,10 @@ class HikkaAnime {
 
   /// Hentai (`rating == rx`) or flagged by the site as 18+
   bool get isAdult => rating == 'rx' || nsfw;
+
+  /// A MoonAnime title Hikka does not have (`moon-<id>`, see `moon_catalog.dart`): Hikka's lists, characters and the
+  /// like are not for it
+  bool get isMoon => slug.startsWith('moon-');
   bool get isOngoing => status == 'ongoing';
   bool get isAnnounced => status == 'announced';
 

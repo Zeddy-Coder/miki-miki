@@ -30,6 +30,7 @@ import '../stream_resolver.dart';
 import '../watch_models.dart';
 import 'anime_skip.dart';
 import 'aniskip.dart';
+import 'miki_skips.dart';
 import 'audio_print.dart';
 import 'audio_probe.dart';
 import 'skip_align.dart';
@@ -70,6 +71,9 @@ class SkipService {
 
   final AniSkip _aniskip;
   final AnimeSkip _animeSkip;
+
+  /// Miki Miki's open base: read first, and what is learned here goes to it ([MikiSkips.share])
+  final MikiSkips _miki;
   final SkipProfiles _profiles;
   final PcmDecoder _decode;
   final Future<int?> Function(String animeKey) _malId;
@@ -99,6 +103,7 @@ class SkipService {
   SkipService({
     AniSkip? aniskip,
     AnimeSkip? animeSkip,
+    MikiSkips? mikiSkips,
     SkipProfiles? profiles,
     PcmDecoder? decode,
     Future<int?> Function(String animeKey)? malId,
@@ -114,6 +119,7 @@ class SkipService {
     Future<R> Function<M, R>(R Function(M) fn, M message)? run,
   })  : _aniskip = aniskip ?? AniSkip.instance,
         _animeSkip = animeSkip ?? AnimeSkip.instance,
+        _miki = mikiSkips ?? MikiSkips.instance,
         _profiles = profiles ?? SkipProfiles.instance,
         _decode = decode ?? AudioProbe.decode,
         _malId = malId ?? _hikkaMalId,
@@ -254,6 +260,9 @@ class SkipService {
     _profiles.setUser(r.animeKey, r.group, double.parse((position - base).toStringAsFixed(2)));
     AppLog.i('пропуск', 'початок опенінґу вручну: ${r.group.teamLabel} ${r.epKey} → ${position.toStringAsFixed(1)} с');
     await refresh();
+    // The opening as it now stands, marked by a person: for other players too
+    final op = current.value?.stamps.where((s) => s.type == ChapterType.opening).firstOrNull;
+    if (op != null && op.end - op.start >= 30) unawaited(_share(r, SkipKind.op, position, position + (op.end - op.start)));
   }
 
   /// Forgets the correction by hand
@@ -282,12 +291,32 @@ class SkipService {
   Future<(List<AniSkipTime>?, String)> _timesOf(SkipRequest r) async {
     final n = r.number;
     if (n == null) return (null, 'AniSkip: номер серії невідомий');
-    final mal = await _mal(r.animeKey);
-    if (mal == null) return (null, 'AniSkip: нема MAL id');
-    final (a, b) = await (_aniskip.candidates(mal, n, r.duration), _animeSkip.times(mal, n)).wait;
+    final mal = r.animeKey.startsWith('moon:') ? null : await _mal(r.animeKey);
+    final title = mikiTitleOf(r.animeKey, mal);
+    if (title == null) return (null, 'AniSkip: нема MAL id');
     String said(List<AniSkipTime>? t) => t == null ? 'недоступний' : describeTimes(t, r.duration);
-    final what = 'AniSkip $mal/$n: ${said(a)}; Anime Skip: ${said(b)}';
-    return (a == null && b == null ? null : withFallback(a ?? const [], b ?? const [], r.duration), what);
+    // Miki Miki's open base first (confirmed by people, other players too), then AniSkip, then Anime Skip
+    final (m, a, b) = await (
+      _miki.times(title, n, r.duration, team: r.group.teamLabel),
+      mal == null ? Future<List<AniSkipTime>?>.value(null) : _aniskip.candidates(mal, n, r.duration),
+      mal == null ? Future<List<AniSkipTime>?>.value(null) : _animeSkip.times(mal, n),
+    ).wait;
+    // The log as before for AniSkip and Anime Skip; Miki Miki's base — only when it answered
+    final what = mal == null
+        ? 'Miki Miki $title/$n: ${said(m)}'
+        : 'AniSkip $mal/$n: ${said(a)}; Anime Skip: ${said(b)}${m == null ? '' : '; Miki Miki: ${said(m)}'}';
+    if (m == null && a == null && b == null) return (null, what);
+    return (withFallback(m ?? const [], withFallback(a ?? const [], b ?? const [], r.duration), r.duration), what);
+  }
+
+  /// What the app is sure of for [r] goes to Miki Miki's open base (by its own number only)
+  Future<void> _share(SkipRequest r, SkipKind kind, double start, double end) async {
+    final n = r.number;
+    if (n == null || r.duration <= 0) return;
+    final mal = r.animeKey.startsWith('moon:') ? null : await _mal(r.animeKey);
+    final title = mikiTitleOf(r.animeKey, mal);
+    if (title == null) return;
+    await _miki.share(title, n, kind, start, end, r.duration, team: r.group.teamLabel);
   }
 
   Future<List<AniSkipTime>?> _times(SkipRequest r) async => (await _timesOf(r)).$1;
@@ -385,11 +414,13 @@ class SkipService {
     // A doubtful opening of a base («Заставка», see `doubtfulOpening`) is checked by ear whatever else is known: the
     // episode's real opening may come after it, or there may be none
     final doubtful = plan?.stamps.any((t) => t.type == ChapterType.prologue) == true;
+    // No base has the opening (only the ending, say): the start is listened to whatever is known of the times
+    final hasOp = plan?.stamps.any((t) => t.type == ChapterType.opening || t.type == ChapterType.mixedOp) == true;
     // A base marked a version of this very length: its times are exact already
-    if (!doubtful && plan != null && plan.exact && plan.shift?.source == 'length') start = false;
-    // The dub's shift was already heard (or set by hand), and a base has times: nothing more to learn
+    if (!doubtful && hasOp && plan!.exact && plan.shift?.source == 'length') start = false;
+    // The dub's shift was already heard (or set by hand), and a base has the opening: nothing more to learn
     final known = _profiles.shiftFor(r.animeKey, r.group);
-    if (!doubtful && known != null && known.exact && (known.source == 'audio' || known.source == 'user') && plan?.stamps.isNotEmpty == true) start = false;
+    if (!doubtful && hasOp && known != null && known.exact && (known.source == 'audio' || known.source == 'user')) start = false;
     final end = heard?.hasEd != true && plan?.stamps.any((t) => t.type == ChapterType.ending) != true;
     return (start, end);
   }
@@ -544,6 +575,7 @@ class SkipService {
       _profiles.saveEpisode(r.animeKey, r.group, o2.$1, EpisodeListen(opStart: o?.bStart, opEnd: o?.bEnd, intro: heard.intro));
       if (heard.intro != null) _profiles.setIntro(r.animeKey, r.group, heard.intro!);
       if (o == null) continue;
+      unawaited(_share(r, SkipKind.op, o.aStart, o.aEnd));
       final shift = shiftFromOpening(times, r.duration, o.aStart, o.length, expected: hint);
       if (shift != null) _profiles.observe(r.animeKey, r.group, shift.$1, 'audio');
       return;
@@ -567,6 +599,7 @@ class SkipService {
       AppLog.i('пропуск', 'аналіз звуку ${r.group.teamLabel} ${r.epKey}↔${o2.$1}, кінець: ендінґ ${ed ?? '—'}');
       if (ed == null) continue;
       _profiles.saveEpisode(r.animeKey, r.group, r.epKey, EpisodeListen(edStart: ed.aStart, edEnd: ed.aEnd));
+      unawaited(_share(r, SkipKind.ed, ed.aStart, ed.aEnd));
       _profiles.saveEpisode(r.animeKey, r.group, o2.$1, EpisodeListen(edStart: ed.bStart, edEnd: ed.bEnd));
       return;
     }

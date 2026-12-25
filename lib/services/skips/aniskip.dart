@@ -26,12 +26,16 @@ class AniSkipTime {
   final double episodeLength;
   final String id;
 
-  const AniSkipTime(this.kind, this.start, this.end, this.episodeLength, {this.id = ''});
+  /// May be skipped by itself: false for Miki Miki's base's times that are disputed or confirmed by one only (they
+  /// get the button, not the automatic skip)
+  final bool trusted;
+
+  const AniSkipTime(this.kind, this.start, this.end, this.episodeLength, {this.id = '', this.trusted = true});
 
   double get length => end - start;
 
-  /// The base the times come from: Anime Skip's carry `as:` in their id
-  String get base => id.startsWith('as:') ? 'Anime Skip' : 'AniSkip';
+  /// The base the times come from: Anime Skip's carry `as:` in their id, Miki Miki's open base's — `mk:`
+  String get base => id.startsWith('as:') ? 'Anime Skip' : (id.startsWith('mk:') ? 'Miki Miki' : 'AniSkip');
 
   static SkipKind? kindOf(String t) => switch (t) {
         'op' => SkipKind.op,
@@ -42,7 +46,7 @@ class AniSkipTime {
         _ => null,
       };
 
-  Map<String, Object> toJson() => {'k': kind.name, 's': start, 'e': end, 'l': episodeLength, if (id.isNotEmpty) 'id': id};
+  Map<String, Object> toJson() => {'k': kind.name, 's': start, 'e': end, 'l': episodeLength, if (id.isNotEmpty) 'id': id, if (!trusted) 't': false};
 
   static AniSkipTime? fromJson(Object? raw) {
     if (raw is! Map) return null;
@@ -51,7 +55,7 @@ class AniSkipTime {
     final e = (raw['e'] as num?)?.toDouble();
     final l = (raw['l'] as num?)?.toDouble();
     if (kind == null || s == null || e == null || l == null) return null;
-    return AniSkipTime(kind, s, e, l, id: '${raw['id'] ?? ''}');
+    return AniSkipTime(kind, s, e, l, id: '${raw['id'] ?? ''}', trusted: raw['t'] != false);
   }
 
   /// One result of the API (`{interval: {startTime, endTime}, skipType, skipId, episodeLength}`)

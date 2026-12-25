@@ -12,6 +12,7 @@ import 'package:miki_miki/services/hikka_images.dart';
 import 'package:miki_miki/services/hikka_lists.dart';
 import 'package:miki_miki/services/hikka_nav.dart';
 import 'package:miki_miki/services/hikka_prefs.dart';
+import 'package:miki_miki/services/songs/song_service.dart';
 import 'package:miki_miki/services/source_prefs.dart';
 import 'package:miki_miki/services/source_registry.dart';
 import 'package:miki_miki/services/watch_service.dart';
@@ -306,10 +307,17 @@ class HikkaTestEnv {
   /// How many requests were made to "TMDB"
   int tmdbRequests = 0;
 
+  /// How many requests were made to the song stores (covers of the title page's «Музика»)
+  int songRequests = 0;
+
   /// A fixed "now" for screens with days and hours: Wednesday, November 4, 2026, 12:00: the schedule snapshot's window
   static final DateTime fixedNow = DateTime(2026, 11, 4, 12);
 
+  final SongService _songsBefore = SongService.instance;
+
   HikkaTestEnv() {
+    // Songs' covers without the network or the disk: a store finds every song it is asked for
+    SongService.instance = SongService(get: _songStore, persist: false, malId: (_) async => null, ost: (_) async => null);
     AppClock.now = () => fixedNow;
     // The decoded image cache is shared across the whole file: without clearing, the next test would not ask the store at all
     PaintingBinding.instance.imageCache
@@ -372,8 +380,42 @@ class HikkaTestEnv {
     };
   }
 
+  /// "iTunes": the search answers with the song asked for («YOASOBI 勇者» → 勇者 by YOASOBI, a cover, an Apple Music
+  /// link); "Spotify" gives a track's cover. Hikka's artists are one word, so the first word of a query is the artist
+  Future<(int, String)> _songStore(Uri url, {String? body}) async {
+    // AnimeThemes and MyAnimeList (Tenrai) do not know the samples: Hikka's songs as they are
+    if (url.host == 'graphql.animethemes.moe') return (200, '{"data":{"findAnimeByExternalSite":[]}}');
+    if (url.host == 'api.tenrai.org') return (404, '{"status":404}');
+    if (url.host == 'music.youtube.com') return (200, '{}');
+    songRequests++;
+    if (url.host == 'itunes.apple.com' && url.path == '/search') {
+      final term = url.queryParameters['term'] ?? '';
+      final cut = term.indexOf(' ');
+      if (cut <= 0) return (200, '{"results":[]}');
+      final id = term.hashCode.abs();
+      final track = term.substring(cut + 1);
+      return (200, jsonEncode({
+        'results': [
+          {
+            'kind': 'song',
+            'artistName': term.substring(0, cut),
+            'trackName': track,
+            'collectionName': '$track - Single',
+            'artworkUrl100': 'https://is1-ssl.mzstatic.com/image/thumb/$id/100x100bb.jpg',
+            'trackViewUrl': 'https://music.apple.com/jp/album/$id?i=$id&uo=4',
+          },
+        ],
+      }));
+    }
+    if (url.host == 'open.spotify.com' && url.path == '/oembed') {
+      return (200, jsonEncode({'thumbnail_url': 'https://i.scdn.co/image/${(url.queryParameters['url'] ?? '').hashCode.abs()}'}));
+    }
+    return (404, '');
+  }
+
   void dispose() {
     AppClock.now = DateTime.now;
+    SongService.instance = _songsBefore;
     try {
       imageDir.deleteSync(recursive: true);
     } catch (_) {}

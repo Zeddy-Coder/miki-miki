@@ -1,0 +1,37 @@
+{
+ "items": [
+  {
+   "id": 2982,
+   "title": "Аватар: Останній захисник",
+   "original": "Avatar: The Last Airbender",
+   "year": 2005,
+   "poster": "https://s.moonanime.net/images/poster_4058.webp",
+   "episodes": 6,
+   "total": 20,
+   "kind": "",
+   "genres": [
+    "Фентезі",
+    "Пригоди",
+    "Комедія",
+    "Сімейний"
+   ],
+   "age": "+13",
+   "updated": "2026-12-22T17:13:21.491952+00:00"
+  },
+  {
+   "id": 2850,
+   "title": "Євобуд",
+   "original": "EvAbridged",
+   "year": 2012,
+   "poster": "",
+   "episodes": 4,
+   "total": null,
+   "kind": "",
+   "genres": [
+    "Комедія"
+   ],
+   "age": "",
+   "updated": "2026-12-01T00:00:00Z"
+  }
+ ]
+}

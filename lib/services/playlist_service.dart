@@ -44,11 +44,10 @@ class PlaylistService {
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowMultiple: true,
         allowedExtensions: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'ts', 'm4v', 'm3u', 'm3u8', 'pls'],
       );
-      if (result != null && result.files.isNotEmpty) {
-        return result.files.where((f) => f.path != null).map((f) => f.path!).toList();
+      if (result.isNotEmpty) {
+        return result.where((f) => f.path != null).map((f) => f.path!).toList();
       }
     } catch (_) {}
     return [];

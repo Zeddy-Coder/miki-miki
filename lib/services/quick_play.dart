@@ -86,4 +86,66 @@ class QuickPlay {
       load.dispose();
     }
   }
+
+  /// Opens episode [ep] of [anime] at [startAt], in the dub named [team] when there is one (else the default):
+  /// a link to a moment (the control desk's review). The dub is not remembered as the title's choice.
+  /// `false`: nothing to play (the caller leaves the title page open)
+  static Future<bool> at(HikkaAnime anime, {required int ep, String? team, Duration? startAt, WatchService? service, Duration wait = timeout}) async {
+    final svc = service ?? WatchService.instance;
+    final load = svc.start(anime);
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+    final want = team == null || team.trim().isEmpty ? null : norm(team);
+    WatchGroup? pick() {
+      final withEp = [for (final g in load.title.groups) if (g.hasEpisode(ep)) g];
+      if (want != null) {
+        for (final g in withEp) {
+          if (norm(g.teamLabel) == want) return g;
+        }
+      }
+      final d = load.defaultGroup(svc.store);
+      return d != null && d.hasEpisode(ep) ? d : (withEp.isEmpty ? null : withEp.first);
+    }
+
+    try {
+      final done = Completer<void>();
+      void check() {
+        if (done.isCompleted) return;
+        final g = pick();
+        if ((g != null && (want == null || norm(g.teamLabel) == want)) || !load.busy) done.complete();
+      }
+
+      load.addListener(check);
+      check();
+      await done.future.timeout(wait, onTimeout: () {});
+      load.removeListener(check);
+      final group = pick();
+      if (group == null || load.title.licensed) return false;
+      final keys = episodeKeysOf(group);
+      String? epKey;
+      for (var i = 0; i < group.episodes.length; i++) {
+        final v = group.episodes[i].number;
+        if (v == null ? i + 1 == ep : v == ep.toDouble()) {
+          epKey = keys[i];
+          break;
+        }
+      }
+      return await WatchLauncher.play(
+        RemoteLaunch(
+          title: load.title,
+          group: group,
+          animeTitle: anime.title(HikkaPrefs.instance.titleLang),
+          epKey: epKey,
+          poster: anime.image,
+          hikka: load.hikka,
+          startAt: startAt,
+          remember: false,
+        ),
+      );
+    } catch (e) {
+      AppLog.w('перегляд', 'посилання на момент не відкрилось: $e');
+      return false;
+    } finally {
+      load.dispose();
+    }
+  }
 }

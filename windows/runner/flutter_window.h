@@ -6,8 +6,14 @@
 
 #include <memory>
 
+#include <flutter/encodable_value.h>
+#include <flutter/method_channel.h>
+
 #include "media_controls.h"
 #include "win32_window.h"
+
+// WM_COPYDATA's mark for a miki:// link handed over by a second start (main.cpp)
+constexpr ULONG_PTR kLinkMessage = 0x4D494B49;  // "MIKI"
 
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
@@ -32,6 +38,9 @@ class FlutterWindow : public Win32Window {
 
   // System media controls (media keys, overlay)
   std::unique_ptr<MediaControls> media_controls_;
+
+  // miki:// links handed over to this window, on to Dart (lib/services/windows_links.dart)
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> links_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

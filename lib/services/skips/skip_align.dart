@@ -191,7 +191,8 @@ TimeStamp? _place(List<AniSkipTime> vs, List<StartShift> ss, double duration) {
     loE = math.min(loE, vs[i].end + ss[i].min);
     hiE = math.max(hiE, vs[i].end + ss[i].max);
   }
-  final exact = hiS - loS <= StartShift.exactWidth && hiE - loE <= StartShift.exactWidth;
+  // Exact (skipped by itself) only where the versions agree, and every time is trusted (see [AniSkipTime.trusted])
+  final exact = hiS - loS <= StartShift.exactWidth && hiE - loE <= StartShift.exactWidth && vs.every((v) => v.trusted);
   double start;
   double end;
   if (exact) {

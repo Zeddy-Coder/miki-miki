@@ -104,7 +104,7 @@ void main() {
 
     test('адреса сторінки дозволу: клієнт і права', () {
       final auth = makeAuth();
-      expect(auth.authorizeUrl, 'https://hikka.io/oauth?reference=client-ref-1&scope=user-details,watchlist,favourite');
+      expect(auth.authorizeUrl, 'https://hikka.io/oauth?reference=client-ref-1&scope=user-details,watchlist,favourite,create:comment,update:comment,set:vote');
       expect(HikkaAuth.redirectUri, 'http://127.0.0.1:47615/auth/confirm');
     });
   });

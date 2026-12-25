@@ -46,6 +46,8 @@ import 'watch_models.dart';
 import 'source_prefs.dart';
 import 'source_registry.dart';
 import 'track_defaults.dart';
+import 'miki_presence.dart';
+import '../models/miki_profile_models.dart';
 
 class PlayerStateController extends ChangeNotifier {
   late final Player player;
@@ -97,6 +99,26 @@ class PlayerStateController extends ChangeNotifier {
 
   List<Media> playlistItems = [];
   int currentPlaylistIndex = 0;
+
+  /// What plays now, for «Переглядає …» in the Miki Miki profile: site episodes of a Hikka title only (never local
+  /// files); null — nothing to tell
+  MikiActivity? get presenceActivity {
+    final s = remote.active ? remote.session : null;
+    if (s == null || !s.animeKey.startsWith('hikka:') || s.animeTitle.isEmpty) return null;
+    final dur = player.state.duration.inSeconds;
+    if (dur <= 0) return null;
+    final i = remote.index;
+    final n = i >= 0 && i < s.entries.length ? s.entries[i].episode.number : null;
+    return MikiActivity(
+      slug: s.animeKey.substring('hikka:'.length),
+      title: s.animeTitle,
+      episode: n != null && n == n.roundToDouble() ? n.toInt() : (i >= 0 ? i + 1 : null),
+      pos: player.state.position.inSeconds,
+      dur: dur,
+      playing: player.state.playing,
+      at: DateTime.now().millisecondsSinceEpoch,
+    );
+  }
 
   /// The player chrome's title: the anime for site episodes ("Проводжальниця Фрірен"), else the file's title
   String get chromeTitle {
@@ -319,6 +341,7 @@ class PlayerStateController extends ChangeNotifier {
 
     // Phone: automatic PiP entry must be enabled only during playback
     player.stream.playing.listen((_) {
+      MikiPresenceService.instance.nudge();
       if (AppPlatform.isMobile && _ready && !_disposed) {
         _syncPipArm();
         _syncPlaybackSystem();
@@ -1194,6 +1217,7 @@ class PlayerStateController extends ChangeNotifier {
   }
 
   void _bindRemote() {
+    MikiPresenceService.instance.source = () => _disposed ? null : presenceActivity;
     remote.onSession = () {
       final s = remote.session;
       playlistItems = s == null
@@ -1205,6 +1229,7 @@ class PlayerStateController extends ChangeNotifier {
       final s = remote.session;
       if (s == null || i < 0 || i >= s.entries.length) return;
       currentPlaylistIndex = i;
+      MikiPresenceService.instance.nudge();
       currentFilePath = s.entries[i].key;
       currentTitle = s.displayTitle(i);
       currentChapters = [];
@@ -1359,7 +1384,7 @@ class PlayerStateController extends ChangeNotifier {
         type: AppPlatform.isMobile ? FileType.any : FileType.custom,
         allowedExtensions: AppPlatform.isMobile ? null : subtitleExtensions,
       );
-      path = result == null || result.files.isEmpty ? null : result.files.first.path;
+      path = result.isEmpty ? null : result.first.path;
     } catch (_) {}
     if (path == null) return;
     if (!await addExternalSubtitle(path)) showOsd('Субтитри', icon: Symbols.subtitles_off_rounded, detail: 'Це не файл субтитрів');
@@ -1515,6 +1540,7 @@ class PlayerStateController extends ChangeNotifier {
     // would "expand" the player (with its screen orientation) and only then would it close
     if (isMiniPlayer) await exitMiniPlayer();
     remote.stop(); // saves the episode position while the player still knows it
+    MikiPresenceService.instance.nudge(); // «Переглядає …» goes
     persistQueue();
     if (currentFilePath.isNotEmpty && player.state.duration.inMilliseconds > 0) {
       StorageService.savePlaybackPosition(currentFilePath, player.state.position.inMilliseconds, player.state.duration.inMilliseconds);

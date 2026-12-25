@@ -59,6 +59,7 @@ final List<SettingsSearchEntry> settingsSearchIndex = [
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Кнопка пропуску опенінґу й ендінґу', Symbols.skip_next_rounded, keywords: ['опенінг', 'ендінг', 'пропустити', 'opening']),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Автоматичний пропуск', Symbols.keyboard_double_arrow_right_rounded, keywords: ['опенінг', 'ендінг']),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Опенінґ і ендінґ за звуком', Symbols.graphic_eq_rounded, keywords: ['опенінг', 'ендінг', 'aniskip', 'таймкоди', 'заставка', 'аналіз']),
+  const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Ділитися таймкодами', Symbols.share_rounded, keywords: ['відкрита база', 'таймкоди', 'api', 'поділитися']),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Також через мобільний інтернет', Symbols.signal_cellular_alt_rounded,
       spot: 'Опенінґ і ендінґ за звуком', keywords: ['аналіз звуку', 'трафік', 'wi-fi', 'мобільні дані']),
   const SettingsSearchEntry(2, 'Опенінґ та ендінґ', 'Пісня опенінґу й ендінґу', Symbols.album_rounded, keywords: ['пісня', 'обкладинка', 'spotify', 'youtube music', 'apple music', 'музика']),

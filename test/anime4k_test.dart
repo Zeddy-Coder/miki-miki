@@ -44,6 +44,15 @@ class Rig {
 }
 
 void main() {
+  test('на ПК (mpv без mpdecimate) фільтр повторів кадрів навіть не пробується', () {
+    Anime4kController.hasDedupFilter = false;
+    addTearDown(() => Anime4kController.hasDedupFilter = true);
+    final sent = <List<String>>[];
+    final c = Anime4kController(command: (args) async => sent.add(args), osd: (message, {duration}) {});
+    expect(c.dedupMissing, isTrue);
+    expect(sent.where((a) => a.join(' ').contains('mpdecimate')), isEmpty);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('ланцюжки шейдерів', () {

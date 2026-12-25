@@ -16,6 +16,7 @@ import 'hikka_common.dart';
 import 'hikka_community_cards.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_shelf.dart';
+import 'moon_extras.dart';
 import '../app_hover.dart';
 
 /// The "Усе" section in "Огляд": today's episodes, collections as fans of posters, articles as rows, then the catalog
@@ -157,6 +158,7 @@ class _HikkaOverviewPageState extends State<HikkaOverviewPage> {
           itemBuilder: (context, a) => HikkaAnimeCard(anime: a, scale: scale),
           onMore: () => HikkaNav.instance.setTab(HikkaTab.anime),
         ),
+        MoonShelf(scale: scale, pad: pad, title: 'Лише на MoonAnime', token: token),
         HikkaShelfAsync<HikkaCharacter>(
           scale: scale,
           pad: pad,

@@ -135,7 +135,7 @@ void main() {
   });
 
   group('екран стану серії', () {
-    testWidgets('готування: «Шукаю відео…» → «Запускаю Moon…»; коли відео йде, екран зникає', (tester) async {
+    testWidgets('готування: «Шукаю відео…» → «Запускаю MoonAnime…»; коли відео йде, екран зникає', (tester) async {
       setScreen(tester, kDesktop);
       final rig = newRig();
       rig.source.gate = Completer<void>();
@@ -155,12 +155,12 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 30));
       });
       await settle(tester);
-      expect(find.text('Запускаю Moon…'), findsOneWidget);
+      expect(find.text('Запускаю MoonAnime…'), findsOneWidget);
 
       rig.started();
       await settle(tester);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Запускаю Moon…'), findsNothing);
+      expect(find.text('Запускаю MoonAnime…'), findsNothing);
       rig.driver.stop();
     });
 
@@ -321,7 +321,9 @@ void main() {
       expect(find.descendant(of: find.byKey(const ValueKey('ep-2')), matching: lineIcon(LineIcon.check)), findsNothing);
       // quality and the site's player as rows with the current value
       expect(find.descendant(of: find.byKey(const ValueKey('watch-quality')), matching: find.text('1080p')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const ValueKey('watch-player')), matching: find.text('Moon')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('watch-player')), matching: find.text('MoonAnime')), findsOneWidget);
+      // Whose the episodes are, under them
+      expect(find.text('Серії й озвучення — MoonAnime'), findsOneWidget);
 
       await tester.tap(plate('3'));
       expect(picked, [2]);
@@ -566,7 +568,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('watch-player')));
       await settle(tester);
-      expect(find.text('Moon'), findsOneWidget);
+      expect(find.text('MoonAnime'), findsOneWidget, reason: 'the player by its full name');
       await tester.tap(find.text('Sibnet'));
       await settle(tester);
       expect(rig.engine.lastUrl, 'https://sibnet/e1.m3u8');

@@ -11,9 +11,11 @@ import 'dart:io';
 import '../constants/app_identity.dart';
 import '../models/hikka_models.dart';
 import '../models/hikka_profile_models.dart';
+import '../models/comment_models.dart';
 import '../models/hikka_user_models.dart';
 import 'app_log.dart';
 import 'hikka_disk_cache.dart';
+import 'moon_catalog.dart';
 import 'json_worker.dart';
 import 'network_status.dart';
 
@@ -220,8 +222,12 @@ class HikkaApi {
 
   Duration _backoff(int attempt) => attempt <= 1 ? retryDelay ~/ 2 : retryDelay * 2;
 
-  Future<Object?> _request(String method, String path, {Map<String, String>? query, Object? body, bool auth = false}) async {
+  Future<Object?> _request(String method, String path, {Map<String, String>? query, Object? body, bool auth = false, bool tokenIfAny = false}) async {
     final headers = <String, String>{};
+    if (tokenIfAny && !auth) {
+      final token = (tokenProvider ?? sharedTokenProvider)();
+      if (token != null && token.isNotEmpty) headers['auth'] = token;
+    }
     if (auth) {
       final token = (tokenProvider ?? sharedTokenProvider)();
       if (token == null || token.isEmpty) throw const HikkaException(HikkaErrorKind.unauthorized, 'немає токена');
@@ -441,7 +447,14 @@ class HikkaApi {
   }
 
   /// Full anime page
-  Future<HikkaAnime> anime(String slug) => _cached(
+  Future<HikkaAnime> anime(String slug) {
+    // A MoonAnime title (`moon-<id>`): from MoonAnime, through the backend
+    final moon = moonIdOf(slug);
+    if (moon != null) return MoonCatalog.instance.title(moon).then((t) => t.toAnime());
+    return _animeOfHikka(slug);
+  }
+
+  Future<HikkaAnime> _animeOfHikka(String slug) => _cached(
         'anime/$slug',
         _medium,
         () => _request('GET', '/anime/${_seg(slug)}'),
@@ -759,6 +772,57 @@ class HikkaApi {
         _short,
         () => _request('GET', '/follow/${_seg(username)}/stats'),
         (j) => HikkaFollowStats.fromJson(_asMap(j)),
+      );
+
+  /// A title's comments, newest first, top level with their first replies (`GET /comments/anime/{slug}/list`); not
+  /// cached: a new one must show at once
+  Future<HikkaPage<HikkaComment>> animeComments(String slug, {int page = 1, int size = 20}) async =>
+      HikkaPage.parse(await _request('GET', '/comments/anime/${_seg(slug)}/list', query: _paging(page, size), tokenIfAny: true), HikkaComment.fromJson);
+
+  /// One comment with all its replies (`GET /comments/thread/{reference}`)
+  Future<HikkaComment> commentThread(String reference) async =>
+      HikkaComment.fromJson(_asMap(await _request('GET', '/comments/thread/${_seg(reference)}', tokenIfAny: true)));
+
+  /// Votes on a comment as the signed-in person: 1, −1 or 0 to take it back; needs `set:vote`
+  /// (`PUT /vote/comment/{reference}`). Hikka answers with the vote, not the total
+  Future<int> voteComment(String reference, int score) async {
+    final j = _asMap(await _request('PUT', '/vote/comment/${_seg(reference)}', body: {'score': score}, auth: true));
+    final v = j['score'];
+    return v is num ? v.toInt() : score;
+  }
+
+  /// Writes a comment on Hikka as the signed-in person ([parent] — the one it answers); needs the `create:comment`
+  /// permission of the sign-in (`PUT /comments/anime/{slug}`)
+  Future<HikkaComment> writeAnimeComment(String slug, String text, {String? parent}) async {
+    final j = _asMap(await _request('PUT', '/comments/anime/${_seg(slug)}', body: {'text': text, 'parent': parent}, auth: true));
+    return HikkaComment.fromJson(j);
+  }
+
+  /// Hikka's people by their nickname (`POST /user/list`, at least 3 letters)
+  Future<List<HikkaUser>> searchUsers(String query) => _cached(
+        'user/list/${query.toLowerCase()}',
+        _short,
+        () => _request('POST', '/user/list', body: {'query': query}),
+        (j) => [
+          for (final x in (j is List ? j : (j is Map && j['list'] is List ? j['list'] as List : const [])))
+            if (x is Map) HikkaUser.fromJson(x.cast<String, dynamic>()),
+        ],
+      );
+
+  /// Who follows [username] on Hikka (`GET /follow/{username}/followers`)
+  Future<HikkaPage<HikkaUser>> hikkaFollowers(String username, {int page = 1, int size = 30}) => _cached(
+        'follow/$username/followers/$page/$size',
+        _short,
+        () => _request('GET', '/follow/${_seg(username)}/followers', query: _paging(page, size)),
+        (j) => HikkaPage.parse(j, HikkaUser.fromJson),
+      );
+
+  /// Whom [username] follows on Hikka (`GET /follow/{username}/following`)
+  Future<HikkaPage<HikkaUser>> hikkaFollowing(String username, {int page = 1, int size = 30}) => _cached(
+        'follow/$username/following/$page/$size',
+        _short,
+        () => _request('GET', '/follow/${_seg(username)}/following', query: _paging(page, size)),
+        (j) => HikkaPage.parse(j, HikkaUser.fromJson),
       );
 
   /// Activity over the last year, day by day (`GET /user/{username}/activity`)

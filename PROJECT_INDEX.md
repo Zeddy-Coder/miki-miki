@@ -6,11 +6,13 @@
 - Мова коментарів у коді (Dart, Kotlin, тести) — англійська; тексти інтерфейсу лишаються українською. CHANGELOG пишеться англійською першочергово (коротко, щоб лаконічно перекладалось), потім за потреби перекладається.
 - Windows media keys (навушники/клавіатура): `MediaControls` (`lib/services/media_controls.dart`, канал `miki_miki/media_controls`; `update(...)` з дедуплікацією, `clear()`, `onButton(play|pause|toggle|next|previous|stop)`), підключено в `PlayerStateController` (`_syncMediaControls`, `_onMediaButton`) і `main.dart` (`MediaControls.init`). Нативна частина — C++/WinRT SMTC: `windows/runner/media_controls.h/.cpp`, повідомлення `WM_APP+0x31` обробляє `FlutterWindow::MessageHandler`; `CMakeLists.txt` лінкує `windowsapp.lib`.
 - Інсталятор Windows: `tools/installer.iss` (Inno Setup; AppId не змінювати) + `tools/build_installer.ps1/.bat` (білд, пошук ISCC, стейдж із VC++ dll, версія з pubspec) → `build\MikiMiki-Setup-<версія>.exe`. Потрібен `winget install JRSoftware.InnoSetup`.
+- Акаунти Miki Miki (1.1.8): бекенд `tools/backend/account.ts` (вхід поштою — Identity Toolkit REST з ключем на сервері; Google — веб-OAuth, `googleCallback` пише `uid` у сесію; сесія з входом продовжується) і `social.ts` (`users/{uid}`, `handles/{нік} → uid` — старий нік 30 днів веде на власника, зміна раз на 14 днів; `follows/{from}_{to}` + лічильники; картинки — sharp → WebP 512² / банер 1200×1500 (4:5: тло всієї картки, `HikkaProfileCard(coverFill:)` — затемнення донизу) у Storage `profiles/{uid}/…`; `profile.importHikka`), налаштування — `tools/backend/README_ACCOUNTS.md`, перевірка на емуляторах — `tools/backend/emulator/` (46 перевірок). ПРАВИЛО: усе посилається на `uid`, нік — лише ім'я (згадки зберігати як `<@uid>`). Клієнт: `BackendClient.account/social` (нову сесію створює лише на `no_session`/`bad_session`; сесію з входом не замінює за локальним годинником — `sessionExpires` з сервера), `MikiAccount` (`lib/services/miki_account.dart`: `me`, `signIn/signUp/resetPassword/signInWithGoogle` (Android — `GoogleNative.idToken` (`lib/services/google_native.dart`, `google_sign_in` → `google.config` + `google.idToken`, скасування — без помилки, недоступно — браузер); інакше браузер і опитування `me` раз на 2 с)/`signOut`, `updateProfile`, `setImage/removeImage`, `importHikka`; `mikiErrorText`), `MikiSocial` (`profile`, `setFollow`, `followers/following` сторінками по 30, `search`), моделі `lib/models/miki_profile_models.dart` (`MikiUser.toCardUser()` — для `HikkaProfileCard`). UI без вікон: гість — `MikiGuestPanel` (`widgets/miki/miki_guest_panel.dart`; огляд дизайну: `a1` / `a2`, у застосунку — `MikiGuestPanel.chosen`; без карток, Hikka — тихий рядок), форма `MikiSignInForm` (`widgets/miki/miki_account_ui.dart`; `MikiSignInDialog` лишився лише для «Стежити» гостя), лише Hikka — картка-пропозиція з формою на місці; свій профіль — `HikkaUserProfile(miki:, action:)` (картка Miki: `@нік`, «У Miki Miki з», лічильники-посилання; вітрина — прив'язаної Hikka), редагування — сторінка `HikkaRouteKind.mikiEdit` (`MikiProfileEditPage` → `MikiProfileEditForm`), чужий — `mikiUser` (`MikiUserPage`, `MikiFollowButton`), списки — `mikiPeople` (`MikiPeoplePage`: «Стежать» / «Відстежує», перемикач `MikiSegmented` «Miki Miki» / «Hikka · нік» над ними — `HikkaApi.hikkaFollowers/hikkaFollowing`; нік — прив'язаний, а на своїй сторінці без імпорту — `HikkaAuth.username`). `HikkaProfileAvatar` — кругла аватарка з літерою. Тести: `test/miki_account_test.dart`, `test/support/miki_fakes.dart` (`FakeMikiServer`), група «Miki Miki» в `hikka_lists_ui_test.dart`. Задум коментарів і особистих повідомлень — документ «Miki Miki — коментарі й особисті повідомлення». Коментарі (1.1.8): бекенд `comments.ts` (`comments/{id}`: thread `anime:<MAL>`, parent — id / `hk:<ref Hikka>`, `replyTo` — цитата; реакції `REACTIONS` — одна на людину, `reactions/{uid}`; голоси `votes/{uid}` → `score`; брелки `badges/{id}` + `users/{uid}.badges`, до 3; ліміти, підтверджена пошта, `mutedUntil`, модератори видаляють). Клієнт: моделі `lib/models/comment_models.dart` (`MikiComment` — `shownText` (згадки → `[@нік](miki-user:uid)`), `MikiQuote`, `MikiBadge`, `MikiReaction`; `HikkaComment` — `flatReplies`), `lib/services/miki_comments.dart` (`MikiCommentsApi`; `TitleComments` — спільна стрічка Miki + Hikka: `items` показує лише те, що точно по порядку, `more`, `repliesOf`, `send` (відповідь Hikka — на Hikka, якщо `HikkaAuth.canComment` (scope `create:comment` з 1.1.8), інакше `hk:` у Miki), `react`, `vote`, `edit`, `delete`), UI `lib/widgets/miki/miki_comments_ui.dart` (вигляд TikTok: плитка → шторка (телефон) / панель (ПК), `MikiCommentsPanel`, поле внизу, серце — голос, довге натискання — «не подобається» й дії, без реакцій; цитата у відповідях); на сторінці аніме — перша з `_sections` (стан — `route.memo['comments'/'commentsOpen']`). `HikkaApi.animeComments/commentThread/writeAnimeComment/searchUsers`. Моделі медіа: `MikiMedia`, `MikiMediaItem` (`tags`), `MikiMediaPack`, `mikiMediaSearch` (`comment_models.dart`). Markdown: вбудовані спойлери `||…||` (`MdSpan.spoiler`, у `plain` — «[спойлер]»). Статус: `social` `presence.ping/off`, `presenceVisibility` (all / followers / nobody), картки й профілі — `role`, `presence`; клієнт `MikiPresenceService` (`lib/services/miki_presence.dart`: раз на хвилину, поки застосунок на екрані й є вхід; `nudge` з плеєра — `PlayerStateController.presenceActivity`, лише серії тайтлів Hikka), UI `lib/widgets/miki/miki_presence_ui.dart` (`mikiRingColor`, `MikiRoleBadge`, `MikiActivityLine`), `HikkaProfileAvatar(ring:)`, `HikkaProfileCard(ring:, status:)`. Пошук людей — `HikkaRouteKind.mikiSearch` (`MikiSearchPage`). Бекенд — окремий приватний репозиторій `Zeddy-Coder/miki-miki-backend` (деплой — GitHub Actions на пуш у main, `docs/DEPLOY.md`); `tools/backend/` тут — копія. Тести: `test/miki_comments_test.dart`, група «Miki Miki» в `hikka_lists_ui_test.dart`. 
 - Синхронізація налаштувань між пристроями: `SettingsSync` (`lib/services/settings_sync.dart`, `SettingsSync.instance`, `start()` з `main`, `sync({auto})`, `enabled`). Синхронізуються ключі зі списку `SettingsSync.keys` (вигляд, тема, відтворення, мови, субтитри, Hikka-мова) + позиції `hikka:*` (ключ `pos:…`); пристрійні (hwdec, орієнтація, журнал, плейлисти, ключі) — ні. Модель: кожен ключ `{v, t}`, виграє новіший `t`, видалення = `v:null`; зміни знаходяться порівнянням зі станом попереднього запуску (розділ `settings_sync`), перший запуск на пристрої = час 1 (акаунт перемагає дефолти). Бекенд: `BackendClient.syncGet/syncPut` (заголовки `x-session` + `x-hikka-auth`; сервер дізнається користувача в Hikka `/user/me`), серверний код — `tools/backend/sync.ts` (інструкція підключення в шапці файлу; ДЕПЛОЙ `firebase deploy --only functions,hosting` робить користувач). Застосування: `uiTheme.init()` + `HikkaPrefs.reload()`. Перемикач — у вікні акаунта (`hikka_account_ui.dart`). Тест `test/settings_sync_test.dart`.
 - Адмін-панель (лише акаунт Hikka ZEDDY): сервер — `tools/backend/admin.ts` (одна функція `admin`, POST `{action}`: `whoami`, `push.count`, `push.send`, `push.history`; сесія `x-session` + `x-hikka-auth` → Hikka `/user/me` → імʼя в `ADMINS`, інакше 403; ліміти в `limits`; журнал надісланого — колекція `adminLog`; push data-only, як у `push.ts`, мертві токени видаляються). Інструкція підключення в шапці файлу (копія в `functions/src/admin.ts`, `export { admin } from "./admin"`, rewrite `/api/admin`); ДЕПЛОЙ робить користувач. Застосунок: `AdminApi` (`lib/services/admin_api.dart`), сторінка `HikkaAdminPage` (`HikkaRouteKind.admin`, `HikkaNav.openAdmin`), вхід — рядок «Адмін-панель» у «Профілі» (видно лише адміну). Ключа адміністратора в застосунку немає; `pushAdmin` із `x-admin-key` лишається для ручних запитів.
 - Push про нові серії (Android, FCM; `pushAdmin` на бекенді — ручні тестові/новинні push, див. README бекенду; канали `episodes_alert` і `news`; повідомлення data-only: `MikiMessagingService.kt` показує сповіщення й складає копію в inbox, `SystemControls.pushInbox` → `EpisodeAlerts.importInbox` кладе їх на вкладку «Сповіщення»; `EpisodeAlert.type` episode/news/update): `PushNotifications` (`lib/services/push_notifications.dart`, `PushNotifications.instance`, `start()` з `main`, `setEnabled`, `sync`) — телефон надсилає бекенду список `slug|releaseId` (`EpisodeAlerts.tracked()`) через `BackendClient.pushRegister`; сервер (`tools/backend/push.ts` → `functions/src/push.ts` у miki_backend: `pushRegister` + планова `episodePush` кожні 30 хв, ОДИН запит до фіду Mikai на всіх, збіги в памʼяті, дедуп у `pushed`) шле FCM. Нативно: `MainActivity` (`pushToken`, `pushPermission`, канал `episodes`, тап по сповіщенню → `miki://open/anime/<slug>` через `mikiLink`; тип `update` → `push_open=update` → `miki://open/update` (вікно оновлення), новина без тайтла → `miki://open/notifications`; `DeepLinks.handle` розбирає обидва), `SystemControls.pushToken/requestPushPermission`; gradle: плагін google-services вмикається лише якщо є `android/app/google-services.json` (без нього збірка працює, push вимкнений, токен null). Перемикач — сторінка «Сповіщення». Секрет CI `GOOGLE_SERVICES_JSON` (base64). Тест `test/push_notifications_test.dart`.
+- Люди й персонажі без фото (1.1.8): `HikkaPoster(glyph:)` / `HikkaAvatar(glyph:)` з `originalName(native, latin)` — плашка `HikkaNameGlyph` (`hikka_common.dart`): великий перший знак (`nameSign`; шрифт вбудований — `NotoSerifJP` / `NotoSerifKR` у `assets/fonts`: Noto Serif CJK з усіма 30 256 ієрогліфами, каною, латиницею й усіма 11 172 корейськими складами, ~12 МБ, OFL), унизу все ім’я, коли плашка ≥ 90 px, як на Hikka. Нові місця з фото людини чи персонажа передають `glyph`.
 - Теми/кольори: тільки через `uiTheme` (`lib/services/ui_theme_service.dart`), не через AppConstants.
-- Назва застосунку (Miki Miki) і технічні ідентифікатори — лише з `AppIdentity` (`lib/constants/app_identity.dart`): `name` («Miki Miki», для людей), `shortName` («MikiMiki»: теки, знімки екрана, `User-Agent`), `packageName` («miki_miki»: пакет Dart, префікс журналів і файлів звіту, канал `miki_miki/system`), `dataDirName` («MikiMiki»: `%APPDATA%/MikiMiki`, `files/MikiMiki`, кеші `hikka_images`, `thumbnails`), `legacyDataDirName` («MyPlayerFork»), `tagline`, `version` (синхронна з `pubspec.yaml`), `userAgent(purpose)`, `migrateLegacyData` (перший запуск на ПК: якщо теки `MikiMiki` ще немає, а `MyPlayerFork` є — її перейменовано чи скопійовано; не кидає винятків; на Android це інший застосунок із власною текою). Рядком «Miki Miki» у коді не писати. Поза Dart назва живе в: `pubspec.yaml` (`name: miki_miki` — звідси імпорти `package:miki_miki/…` у тестах), `android/app/build.gradle.kts` (`namespace` і `applicationId` = `com.mikimiki.app`), `AndroidManifest.xml` (`android:label`), `MainActivity.kt` (пакет `com.mikimiki.app`, канал `miki_miki/system`), `windows/CMakeLists.txt` (`project(miki_miki)`, `BINARY_NAME` = «MikiMiki» → `MikiMiki.exe`), `windows/runner/Runner.rc` і `main.cpp` (заголовок вікна), `README.md`, `CLAUDE.md`, `.idea`. Знак застосунку поки тимчасовий (монограма «M» у бічному меню, `Symbols.smart_display_rounded` у «Про програму»); маскот замінить його, коли буде готовий.
+- Назва застосунку (Miki Miki) і технічні ідентифікатори — лише з `AppIdentity` (`lib/constants/app_identity.dart`): `name` («Miki Miki», для людей), `shortName` («MikiMiki»: теки, знімки екрана, `User-Agent`), `packageName` («miki_miki»: пакет Dart, префікс журналів і файлів звіту, канал `miki_miki/system`), `dataDirName` («MikiMiki»: `%APPDATA%/MikiMiki`, `files/MikiMiki`, кеші `hikka_images`, `thumbnails`), `legacyDataDirName` («MyPlayerFork»), `tagline`, `version` (синхронна з `pubspec.yaml`), `userAgent(purpose)`, `migrateLegacyData` (перший запуск на ПК: якщо теки `MikiMiki` ще немає, а `MyPlayerFork` є — її перейменовано чи скопійовано; не кидає винятків; на Android це інший застосунок із власною текою). Рядком «Miki Miki» у коді не писати. Поза Dart назва живе в: `pubspec.yaml` (`name: miki_miki` — звідси імпорти `package:miki_miki/…` у тестах), `android/app/build.gradle.kts` (`namespace` і `applicationId` = `com.mikimiki.app`), `AndroidManifest.xml` (`android:label`), `MainActivity.kt` (пакет `com.mikimiki.app`, канал `miki_miki/system`), `windows/CMakeLists.txt` (`project(miki_miki)`, `BINARY_NAME` = «MikiMiki» → `MikiMiki.exe`), `windows/runner/Runner.rc` і `main.cpp` (заголовок вікна), `README.md`, `CLAUDE.md`, `.idea`. Знак застосунку поки тимчасовий (`Symbols.smart_display_rounded` у «Про програму»); маскот замінить його, коли буде готовий. У бічному меню знака немає: угорі — плитка людини.
 - Банери «Головної»: `BannerArt.instance.load(List<HikkaAnime>)` (`services/banner_art.dart`) → `Map<MAL-id, BannerArtwork>`: спершу AniList (`AniListBanners`: один GraphQL-запит на ≤50 MAL-id, `bannerImage` і `coverImage.color`), для тих, у кого банера немає, — TheMovieDB (`TmdbBackdrops`, лише з ключем: `StorageService.getTmdbKey` — «Налаштування → Розробник → Банери на головній» або `--dart-define=TMDB_KEY=…`; ключ v3 іде параметром `api_key`, v4 («read access token», `eyJ…`) — заголовком Bearer). Кеш на диску (розділ `banner_art` у `StorageService`): знайдений банер — 14 днів, «банера немає» — 2 дні, до 400 записів. Збій AniList не кидає виняток і нічого не записує: віддаються лише застарілі записи кешу. Поки банера немає чи він вантажиться — той самий постер, прокручений крізь крихітну копію (~40 px, `FilterQuality.medium`; без `BackdropFilter`, бо той вбиває кадри). Джерела, які треба називати в «Про програму» й у підписі профілю: Hikka (дані), AniList (банери), TheMovieDB (запасні банери, назви й кадри серій; «використовує TMDB API, але не схвалений і не сертифікований TMDB»), MyAnimeList через Tenrai та Anime Skip (назви серій).
 - Локальна медіатека (відкрити файл чи посилання, історія файлів, остання черга, плейлисти) — старий головний екран у `widgets/local_library.dart` (`LocalLibrary`): прихована, вмикається в «Налаштування → Розробник → Приховані можливості» (`StorageService.getLocalLibrary` / `saveLocalLibrary`, `localLibraryListenable` — пункт у «Профілі» зʼявляється одразу). Відкривається як сторінка стека (`HikkaRouteKind.localLibrary`); можливо повернеться як офлайн-режим. Файли, відкриті з неї, ідуть тим самим `PlayerScreen`; `HomeHub` передає в неї `onOpenFile` / `onOpenMultipleFiles` / `onOpenQueue`.
 - UI будувати з `lib/widgets/app_ui_kit.dart`; розміри `* scale` (виняток — мобільні віджети: розміри в dp, див. правила про телефон нижче); шрифт Arial; іконки Material Symbols.
@@ -29,7 +31,7 @@
 - Рушії mpv (Android): кожен media_kit `Player` після створення — `MpvEngines.track(player)`, перед `dispose` — `MpvEngines.release(player)` (`lib/services/mpv_engines.dart`; зараз так у `PlayerStateController`, `AudioProbe`, `ThumbnailService`, `SeekPreviewService`). Рушій mpv живе поза Dart: коли активність закривається разом із рушієм Flutter, а процес лишається, його гравців ніхто не закриває, а FFmpeg пише журнал усіх рушіїв першому рушію процесу (`common/av_log.c`, глобальний колбек) — той будить мертвий ізолят, і процес падав на першому рядку FFmpeg нового відео (SIGSEGV у `wakeup_client` з потоку `mpv/opener`, 28.11). Android тримає реєстр на процес (`MpvEngines.kt`: номер рушія Flutter, `cleanUpFlutterEngine` → `stop`), а `main` до будь-якого гравця кличе `MpvEngines.sweep()`: сироти спершу глушаться (`mpv_set_wakeup_callback(NULL)`, `mpv_request_log_messages("no")`), потім закриваються в ізоляті (`mpv_terminate_destroy`, чекає `terminateWait` 2 с). Тести — `test/mpv_engines_test.dart`.
 - Android-можливості — канал `miki_miki/system` (`SystemControls`, `android/app/src/main/kotlin/com/mikimiki/app/MainActivity.kt`): PiP (`enterPip`; автовхід `setPipAuto` лише поки йде відтворення; у вікні PiP — відео й кнопка «пауза / відтворити»: `RemoteAction` + `BroadcastReceiver` у `MainActivity.kt`, подія `pipToggle` → `onPipToggle`, значок оновлює `setPipPlaying`), аудіофокус (`setAudioFocus`: займається, поки йде відтворення, тож чужа музика на паузі; подія `audioFocus` → `onAudioFocus`: `loss` — пауза, `transient` — пауза й продовження на `gain`; логіка в `PlayerStateController._syncPlaybackSystem` / `_onAudioFocus`), маршрут звуку (`AudioDeviceCallback` у `MainActivity.kt` → подія `audioRoute` {change, devices, route} → `SystemControls.onAudioRoute` → `AudioRouteGuard`: після 0,8 с тиші mpv `ao-reload`; «навушники зняли» `ACTION_AUDIO_BECOMING_NOISY` → `audioNoisy` → пауза з OSD), яскравість вікна (жест; на головній — системна, `resetBrightness`/`restoreBrightness`), системна гучність. Орієнтація вільна (датчик / системний автоповорот, `main.dart`); кнопка повороту в плеєрі фіксує портрет ↔ альбомну (`PlayerStateController.toggleRotation`, довге натискання або вихід на головну — `unlockRotation`). Системна «Назад» — `PopScope` у `PlayerScreen` → `handleBack()`, а коли закривати нічого — `SystemControls.leaveApp()` (`moveTaskToBack`, як «Додому»; не `SystemNavigator.pop`: той закриває активність разом із рушієм Flutter, а процес і рушії mpv лишаються — див. правило «Рушії mpv»); коли застосунок у фоні (не PiP), відео ставиться на паузу й позиція зберігається (`onAppBackgrounded`). Стан застосунку на Android лежить у постійній теці `files/MikiMiki` (застосунок `com.mikimiki.app` має власну приватну теку: старий `com.example.my_player` — окремий застосунок, його дані не переносяться). Правила для нових мобільних віджетів: розміри в dp, цілі дотику ≥ `AppPlatform.touchTarget`, підказки клавіатури не показувати (`!AppPlatform.isMobile`), меню — через `MobileSheetFrame`.
 - Ще не зроблено для телефона: легші мініатюри/прев'ю (зараз «безголовий» libmpv), шрифт Arial відсутній (Roboto), сповіщення/медіа-сесія (керування з шторки), підписання release-збірки власним ключем.
-- Навігація й вміст (Miki Miki — «hikka-first»: усе, що бачить людина, — це дані hikka.io; аніме, манґи й ранобе в каталозі немає): чотири головні вкладки `MainTab` — «Головна», «Огляд», «Списки», «Профіль». `HomeHub` (`widgets/home_hub.dart`) — лише оболонка: нижня навігація на телефоні в портреті, `AppSidebar` (монограма «M» як тимчасовий знак, назва й підпис з `AppIdentity`, «Налаштування», версія) на ПК і широких екранах; налаштування відкриваються з «Профілю» й знизу бічного меню (`onOpenSettings({int? tab})` → `AppSettingsDialog.show(initialTab:)`). `HikkaHub` (`widgets/hikka/hikka_hub.dart`) тримає вкладки (`HikkaHomePage`, `HikkaDiscoverPage`, `HikkaListsPage`, `HikkaProfilePage`; будуються ліниво й після відкриття не руйнуються — `Offstage` + `TickerMode`, тож пошук і прокрутка лишаються на місці) і шар відкритих сторінок `HikkaRoute` поверх них (`AppFadeSwitcher`, `HikkaBackBar` з «Оновити» та «Відкрити на hikka.io»). `HikkaNav` — одинак (`ChangeNotifier`; власний стек, не `Navigator`): `setMain(MainTab)`, `setTab(HikkaTab)` (розділи «Огляду»: Усе · Календар · Каталог · Колекції · Статті · Персонажі), `openCatalog(HikkaSearchFilters, {focusSearch})` / `openSearch()` (+ одноразові `takePendingFilters` / `takeFocusSearch`), `openAnime` / `openCharacter` / `openPerson(slug, seed, roles)` (`roles` — одразу на вкладці «Ролі») / `openFranchise` / `openAnimeCharacters` / `openCollection` / `openArticle` / `openLocalLibrary` / `openAdmin`, `openLink(url)` (посилання з описів і статей), `back()` з охоронцями `addBackGuard`. Кожна зміна сторінки чи вкладки (`_push`, `setMain`, `setTab`, `openCatalog`, `back`), а також відкриття плеєра (`openRemote`, `openFileOrPlaylist`) кличе `HikkaNav.releaseTyping()`: поле вводу з курсором (`EditableTextState` над фокусом) його віддає — клавіатура ховається; інший фокус (клавіші плеєра) лишається. Те саме на кожен `push` (меню, аркуш, діалог, сторінка) робить `TypingReleaseObserver` (`hikka_nav.dart`, у `navigatorObservers` застосунку): інакше `Navigator` після закриття повертає фокус у поле під ним і клавіатура вискакує (поле, чию клавіатуру сховали «Назад», і поле на прихованій вкладці лишаються у фокусі). Поле всередині нового маршруту (`autofocus` діалогу) фокус отримує. «Назад»: `HomeHub.backHandler` (статичний хук; викликає `PlayerScreen._wrapMobile` після `handleBack()`) = `HikkaNav.back()`: охоронці (панель фільтрів тощо) → сторінки зі стеку → з кореня іншої вкладки на «Головну»; на «Головній» повертає `false` — тоді екран плеєра вирішує, чи виходити із застосунку. Мишача кнопка «Назад» теж працює (`kBackMouseButton`). Нова сторінка = новий `HikkaRouteKind` + `HikkaNav.openXxx` + гілка в `HikkaHub._page` + заголовок / адреса в `_routeTitle` / `_routeUrl`.
+- Навігація й вміст (Miki Miki — «hikka-first»: усе, що бачить людина, — це дані hikka.io; аніме, манґи й ранобе в каталозі немає): чотири головні вкладки `MainTab` — «Головна», «Огляд», «Списки», «Профіль». `HomeHub` (`widgets/home_hub.dart`) — лише оболонка: нижня навігація на телефоні в портреті, `AppSidebar` на ПК і широких екранах: угорі плитка людини `sidebar-profile` (аватар і нік з `HikkaAuth`, другий рядок «Профіль»; гість — сіра аватарка, «Гість» / «Увійти в Hikka») — це шлях на «Профіль», окремого пункту «Профіль» у меню немає — і поруч мала кнопка згортання; далі «Головна», «Огляд», «Списки»; внизу «Завантаження», «Налаштування», версія. «Завантаження» й «Налаштування» живуть в одному місці: з бічним меню — лише в ньому (`HikkaHub(appInSidebar:)` → «Профіль» без кнопок у шапці), на телефоні в портреті — кнопками в шапці «Профілю»; рядків-дублікатів у «Застосунку» немає. Бічне меню згортається у вузьку смугу (`AppSidebar.rail`, 84 dp: іконки з підписами під ними; `StorageService.getSidebarRail/saveSidebarRail`, ключ `sidebar_rail`, не синхронізується). Налаштування відкриваються з `onOpenSettings({int? tab})` → `AppSettingsDialog.show(initialTab:)`. `HikkaHub` (`widgets/hikka/hikka_hub.dart`) тримає вкладки (`HikkaHomePage`, `HikkaDiscoverPage`, `HikkaListsPage`, `HikkaProfilePage`; будуються ліниво й після відкриття не руйнуються — `Offstage` + `TickerMode`, тож пошук і прокрутка лишаються на місці) і шар відкритих сторінок `HikkaRoute` поверх них (`AppFadeSwitcher`, `HikkaBackBar` з «Оновити» та «Відкрити на hikka.io»). `HikkaNav` — одинак (`ChangeNotifier`; власний стек, не `Navigator`): `setMain(MainTab)`, `setTab(HikkaTab)` (розділи «Огляду»: Усе · Календар · Каталог · Колекції · Статті · Персонажі), `openCatalog(HikkaSearchFilters, {focusSearch})` / `openSearch()` (+ одноразові `takePendingFilters` / `takeFocusSearch`), `openAnime` / `openCharacter` / `openPerson(slug, seed, roles)` (`roles` — одразу на вкладці «Ролі») / `openFranchise` / `openAnimeCharacters` / `openCollection` / `openArticle` / `openLocalLibrary` / `openAdmin`, `openLink(url)` (посилання з описів і статей), `back()` з охоронцями `addBackGuard`. Кожна зміна сторінки чи вкладки (`_push`, `setMain`, `setTab`, `openCatalog`, `back`), а також відкриття плеєра (`openRemote`, `openFileOrPlaylist`) кличе `HikkaNav.releaseTyping()`: поле вводу з курсором (`EditableTextState` над фокусом) його віддає — клавіатура ховається; інший фокус (клавіші плеєра) лишається. Те саме на кожен `push` (меню, аркуш, діалог, сторінка) робить `TypingReleaseObserver` (`hikka_nav.dart`, у `navigatorObservers` застосунку): інакше `Navigator` після закриття повертає фокус у поле під ним і клавіатура вискакує (поле, чию клавіатуру сховали «Назад», і поле на прихованій вкладці лишаються у фокусі). Поле всередині нового маршруту (`autofocus` діалогу) фокус отримує. «Назад»: `HomeHub.backHandler` (статичний хук; викликає `PlayerScreen._wrapMobile` після `handleBack()`) = `HikkaNav.back()`: охоронці (панель фільтрів тощо) → сторінки зі стеку → з кореня іншої вкладки на «Головну»; на «Головній» повертає `false` — тоді екран плеєра вирішує, чи виходити із застосунку. Мишача кнопка «Назад» теж працює (`kBackMouseButton`). Нова сторінка = новий `HikkaRouteKind` + `HikkaNav.openXxx` + гілка в `HikkaHub._page` + заголовок / адреса в `_routeTitle` / `_routeUrl`.
 - Головна (`HikkaHomePage`): рядок пошуку (дотик → `HikkaNav.openSearch()`) і сповіщення (заглушка `HikkaNotificationsDialog`: нові серії й озвучки з Hikka та Mikai зʼявляться після входу), тонка стрічка календаря `HikkaAiringStrip` (які серії щойно вийшли й які вийдуть; підпис — `HikkaAiring.of(entry, now)`; «Календар» → `setTab(HikkaTab.schedule)`), банери поточних онґоїнґів `HikkaBannerCarousel` (гортаються самі; фон — `BannerArt`, див. правило нижче), полиці «Продовжити перегляд» (`ContinueWatching.load`; порожня — не показується), «Рекомендації», «Зараз виходить», «Анонси», «Найпопулярніші», «Найкращі за оцінкою». На телефоні вкладка оновлюється потягом вниз (`HikkaPageFrame.onRefresh`), на ПК — кнопка «Оновити».
 - Акаунт Hikka (вхід, списки, прогрес; з v1.0.3). `HikkaAuth` (`services/hikka_auth.dart`, `HikkaAuth.instance`, ChangeNotifier; фази `HikkaAuthPhase`: signedOut / waiting / exchanging / signedIn; дані — розділ сховища `hikka_auth`: `token`, `me`, `sync`, власний клієнт `client_ref` / `client_secret`). Потік входу (застосунок третьої сторони, як на hikka.io/oauth): `startLogin()` піднімає тимчасовий сервер `HikkaLoopback` на `127.0.0.1:47615` (лише GET `/auth/confirm`, Host тільки `127.0.0.1`/`localhost`; гасне після входу чи скасування) і відкриває `https://hikka.io/oauth?reference=<клієнт>&scope=user-details,watchlist,favourite`; людина тисне «Продовжити» — сайт перекидає на зареєстровану адресу клієнта з кодом запиту (`HikkaAuth.redirectUri` = `http://127.0.0.1:47615/auth/confirm` — саме її вписано як «endpoint» клієнта на hikka.io; окремий домен не потрібен) → `POST /auth/token {request_reference, client_secret}` → токен → `GET /user/me`. Запасний шлях без порту: людина вставляє адресу, на яку її перекинуло, або сам код — `submit()` / `parseReference()` (UUID, `reference=` / `request_reference=`). Токен іде заголовком `auth: <секрет>` лише в запитах `HikkaApi._request(auth: true)`; 400 із кодами `auth:*` → `HikkaErrorKind.unauthorized` → `onUnauthorized` розлогінює («Сесія Hikka завершилась»); `HikkaApi.sharedTokenProvider` / `sharedOnUnauthorized` — статичні, щоб підміна `HikkaApi.instance` у тестах не відчепила токен. Вихід `signOut()` відкликає токен (`GET /auth/token/info` → `DELETE /auth/token/{ref}`), але локально виходить завжди. Сторінка згоди показує «Невідомий застосунок», доки Hikka не позначить клієнта верифікованим — це нормально. Схему всіх методів можна взяти з `https://api.hikka.io/openapi.json` (звірено з v0.4.4: `WatchArgs` — `status` обовʼязковий, дати рядком date-time; `WatchResponse` — дати числами; `TokenProceedArgs`, `TokenResponse{secret, created, expiration}`, `TokenRequestResponse{reference, redirect_url, expiration}`, `AuthTokenInfoResponse{reference, scope, expiration…}`; запити акаунта — заголовок або кукі `auth`).
 - Клієнт Hikka (референс і ключ застосунку) — ЛИШЕ `HikkaClientKey` (`services/hikka_client_key.dart`): значення зберігаються замаскованими (XOR двох масивів), а НЕ рядками; жодних літералів ключа чи референсу в коді, тестах (там `HikkaClientKey.testOverride`), журналі, індексі та відповідях. Свій клієнт людина вписує в «Налаштування каталогу → Свій клієнт Hikka» (`HikkaAuth.setCustomClient`; діє при наступному вході, має перевагу). Якщо секрет на hikka.io перестворили, вбудований перестає працювати: треба замінити масиви в `HikkaClientKey` на нові (нове значення дає користувач у чаті; у файли, тести й індекс його не писати, у відповідях не повторювати).
@@ -51,14 +53,14 @@
 - Потік «Дивитись»: `WatchService.start(HikkaAnime)` → `WatchLoad` (ChangeNotifier: `title` — `WatchTitle` з `WatchOffer` на кожне джерело, `pending`, `busy`, `checkOf(group)`). Mikai шукається за slug Hikka (запасний шлях — MAL-id), решта сайтів — пошуком за назвами Hikka (`title_match.dart`: `bestAnimeMatch`; розбіжність сезону чи типу OVA / фільм різко знижує оцінку); знайдене запам’ятовує `WatchStore.setLink`. Серії групуються в `WatchGroup` (озвучення першими, далі субтитри; всередині — де серій більше). Налаштування — `SourcePrefs` (ввімкнені джерела, ключ API Mikai, бажана якість і плеєр), переглянуте й остання серія — `WatchStore`; обидва зберігаються розділами `StorageService.getSection/saveSection`. Варіант за кнопкою «Дивитись» — `WatchLoad.defaultGroup(store)` = `pickGroup(groups, preferredId: store.preferredGroup(animeKey), favorites: store.favoriteChoices, safe: checkOf(g).syncSafe)`: обраний (або останній переглянутий) для цього тайтлу → улюблена команда з інших тайтлів (`choiceKeyOf`: вид + id команд або `джерело:назва`; `WatchStore.setFavoriteChoice`, до 8, найновіші першими) → перший варіант без розбіжності нумерації → перший. Вибір людини завжди сильніший за «безпеку»: склеєний варіант («24 з 12») не нав'язується, але й не забороняється.
 - Вибір озвучення для «Дивитись / Продовжити» (`watch_service.dart`, `watch_models.dart`): `WatchLoad.defaultGroup(store, {seen})` — спершу озвучення, закріплене вручну для тайтла (`WatchStore.pinnedGroup`, ставиться з вибору в блоці «Дивитись» і `RemoteDriver.switchGroup`), якщо воно має серію `seen + 1`; далі групи, що мають цю серію; далі групи з пізнішими серіями; далі всі. У межах шару за `StorageService.getPreferFullDub` повні озвучення (`!WatchGroup.isPartial`) стоять вище, а далі діє пріоритет команд (`pickGroup`). `seen` = більше з відміток Hikka (`HikkaMyList.entry`, свіжий запит при «Дивитись») і історії застосунку. Якщо закріплена група не має наступної серії, `WatchLoad.missingNext(store, {seen})` повертає `MissingNext` (закріплена / наступна за пріоритетом / повна), а `WatchDialogs.missingNext` питає, куди перейти (вибір знімає закріплення). Охоплення серій для підписів — `WatchGroup.coverage` («1–5, 7–19»; `ranges({limit})` ігнорує зайві серії за `looksLikeExtra` і номери понад `WatchTitle.episodeLimit` = кількість серій на Hikka); `sortGroups(..., fullFirst, limit)`. Відмітка на Hikka: `HikkaMyList.episodeNumber({number, position, total, trustNumber})` — номер серії з плеєра, не більший за `total`; `RemoteDriver._syncToHikka` довіряє номеру, лише якщо мінімальний номер варіанта не перевищує `total` (інакше нумерація наскрізна й береться позиція).
 - Звірка з Hikka (`episode_check.dart`, `checkEpisodes(episodes, HikkaEpisodeInfo)`): рівні `match / unknown / lag / incomplete / lead / extra / mismatch`. Розбіжність нумерації — злиті частини («24 з 12»), наскрізна 13–24, повтори номерів, OVA посеред сезону, кілька сезонів, серії без номерів — це `mismatch`: показати дисклеймер (без речення про синхронізацію: що відмітки йдуть за номером серії, і так зрозуміло) і не обирати такий варіант автоматично (`syncSafe == false`). Менше чи більше серій, ніж на Hikka (`lag`, `incomplete`, `lead`), пропуски в нумерації й старт із середини сезону, коли номери тримаються, — без примітки взагалі (`note` порожній; кількість видно в рядку озвучки «10 з 19»); примітка лишається для OVA в кінці (`extra`) і порожньої сторінки «0 з N». Окремо `numbersHold` — чи кожен номер досі означає ту саму серію на Hikka (за ним працюють AniSkip і пісні): пропуски нічого не зсувають (у «Ґінтамі» перші дві серії йдуть однією, тож у озвучок 1, 3, 4…), 0 перед 1 — теж; старт не з 1 — лише коли інша озвучка того ж сайту йде з 1 (`checkEpisodes(othersFrom:)`; `checkGroup(group, info, all:)` бере його з `othersFromOf` — так роблять `WatchLoad.checkOf` і `RemoteDriver.checkOf`: «Далі Буде» в «Переродженні» 4 — 10–19 з 19) і номери в межах «всього» (або вже вийшлого, з запасом 2 для онґоїнґу); повтори, кілька сезонів, OVA посеред, рахунок від нуля (0…N−1 для N серій), номери понад «всього» чи старт не з 1 без такого сусіда — зсувають. OVA лише в кінці → `extra` із `syncLimit` (синхронізувати до цього номера). «0 з N» (сторінка є, серій немає) → `incomplete` / `lag`. `looksLikeExtra(name)` визнає OVA лише за позначкою на початку назви чи в дужках («Серія 12. Special Training» — звичайна серія).
-- Тести (`test/`; запуск: `flutter test test/sources_*_test.dart test/watch_services_test.dart test/watch_pick_test.dart test/continue_dub_test.dart test/update_prompt_test.dart test/track_defaults_test.dart test/hls_proxy_test.dart test/app_log_test.dart test/orientation_policy_test.dart test/player_diagnostics_test.dart test/remote_playback_test.dart test/remote_driver_test.dart test/hikka_core_test.dart test/identity_test.dart test/hikka_community_test.dart test/hikka_slate_test.dart test/home_services_test.dart test/hikka_franchise_test.dart test/hikka_markdown_test.dart test/touch_hide_timer_test.dart test/anime4k_test.dart test/downloads_test.dart test/downloads_ui_test.dart`): детерміновані, без мережі (сторінки сайтів — `test/data/sources/*`, відповіді Hikka — `test/support/hikka_fakes.dart`). `sources_live_test.dart` ходить у справжні сайти (UFDub, Mikai, UAKino) лише з `LIVE=1` (транспорт застосунку; з `LIVE_CURL=1` — через `curl`, `test/support/curl_sender.dart`, для пісочниць без прямого `dart:io`). Драйвер перегляду — `remote_driver_test.dart` (`test/support/remote_fakes.dart`: `FakeEngine`, `FakeSource`, `Rig` — стенд із драйвером, сховищем у пам'яті й керованими плеєрами). Віджетні тести (`remote_ui_test.dart`, `hikka_watch_ui_test.dart`, `hikka_ui_test.dart` та інші з `loadTestFonts()` з `test/support/fakes.dart`) прив'язані до шляхів шрифтів середовища, де їх писали, і до теки користувача не потрапляють. `watch_pick_test.dart` — який варіант відкриває «Дивитись» (`pickGroup`, `choiceKeyOf`, улюблені); `track_defaults_test.dart` — мови доріжок (`LangMatch`) і автовибір субтитрів та звуку (`TrackDefaults`). `Rig` у `remote_fakes.dart` має параметр `subLangs` (пріоритет мов субтитрів). `app_log_test.dart` — журнал (рівні, згортання повторів, маскування, файл, ротація, звіт) і збереження у файл (`LogExport`); `orientation_policy_test.dart` — орієнтація плеєра; `player_diagnostics_test.dart` — `analyzeSync`. У `hikka_core_test.dart` — повтори мережевих збоїв. `identity_test.dart` — `AppIdentity` (назви, `userAgent`, перенос даних зі старої теки); `hikka_community_test.dart` — колекції й статті Hikka (моделі, `HikkaApi`, Slate, посилання); `hikka_slate_test.dart` — текст статей (`HikkaSlateView`): розмітка, списки, цитати, посилання (власний обробник, каталог, браузер), спойлери, картинки й перегляд на весь екран. `hikka_synopsis_test.dart` — опис `HikkaSynopsis`: у згорнутому посилання не діють (дотик лише розгортає), у розгорнутому працюють, короткий текст одразу повністю. `home_services_test.dart` — `HikkaText.compact`, `HikkaAiring.of`, `ContinueWatching`, `AniListBanners` / `TmdbBackdrops` / `BannerArt` (кеш, TTL, запасний пошук). `HikkaTestEnv` (`test/support/hikka_fakes.dart`) — готовий стенд для віджетних тестів Hikka: підмінює `HikkaApi` (`FakeHikka`), зображення, `HikkaPrefs`, `WatchService`, `BannerArt` (AniList віддає банер лише для парних MAL-id; TMDB без ключа) і `HikkaNav` (`opened` — записані зовнішні посилання); `dispose()` повертає все назад. Віджетні тести `hikka_ui_test.dart` (десктоп, банери, телефон, оболонка `HomeHub`, стани, вузьке вікно) і `mobile_test.dart` використовують його. `FakeHikka.interceptor` — власні відповіді поверх записаних; `HikkaTestEnv` підставляє `HikkaAuth` (гість, без локального сервера, браузер — лише журнал `opened`) і `HikkaMyList`. Акаунт: `hikka_auth_test.dart` (потік входу, локальний сервер, запасне вставлення адреси, токен, вихід), `hikka_lists_test.dart` (запис, збереження без втрати полів, улюблене, синхронізація прогресу), `hikka_lists_ui_test.dart` (вхід у вікні, «Списки» зі статусами, «Мій список» на сторінці аніме, профіль; `FakeAccountServer` — стан акаунта, що змінюється запитами); підроблений сервер входу й списків для сервісних тестів — `test/support/hikka_account_fakes.dart`.
+- Тести (`test/`; запуск: `flutter test test/sources_*_test.dart test/watch_services_test.dart test/watch_pick_test.dart test/continue_dub_test.dart test/update_prompt_test.dart test/track_defaults_test.dart test/hls_proxy_test.dart test/app_log_test.dart test/orientation_policy_test.dart test/player_diagnostics_test.dart test/remote_playback_test.dart test/remote_driver_test.dart test/hikka_core_test.dart test/identity_test.dart test/hikka_community_test.dart test/hikka_slate_test.dart test/home_services_test.dart test/hikka_franchise_test.dart test/hikka_markdown_test.dart test/touch_hide_timer_test.dart test/anime4k_test.dart test/downloads_test.dart test/downloads_ui_test.dart`): детерміновані, без мережі (сторінки сайтів — `test/data/sources/*`, відповіді Hikka — `test/support/hikka_fakes.dart`). `sources_live_test.dart` ходить у справжні сайти (UFDub, Mikai, UAKino) лише з `LIVE=1` (транспорт застосунку; з `LIVE_CURL=1` — через `curl`, `test/support/curl_sender.dart`, для пісочниць без прямого `dart:io`). Драйвер перегляду — `remote_driver_test.dart` (`test/support/remote_fakes.dart`: `FakeEngine`, `FakeSource`, `Rig` — стенд із драйвером, сховищем у пам'яті й керованими плеєрами). Віджетні тести (`remote_ui_test.dart`, `hikka_watch_ui_test.dart`, `hikka_ui_test.dart` та інші з `loadTestFonts()` з `test/support/fakes.dart`) прив'язані до шляхів шрифтів середовища, де їх писали, і до теки користувача не потрапляють. `watch_pick_test.dart` — який варіант відкриває «Дивитись» (`pickGroup`, `choiceKeyOf`, улюблені); `track_defaults_test.dart` — мови доріжок (`LangMatch`) і автовибір субтитрів та звуку (`TrackDefaults`). `Rig` у `remote_fakes.dart` має параметр `subLangs` (пріоритет мов субтитрів). `app_log_test.dart` — журнал (рівні, згортання повторів, маскування, файл, ротація, звіт) і збереження у файл (`LogExport`); `orientation_policy_test.dart` — орієнтація плеєра; `player_diagnostics_test.dart` — `analyzeSync`. У `hikka_core_test.dart` — повтори мережевих збоїв. `identity_test.dart` — `AppIdentity` (назви, `userAgent`, перенос даних зі старої теки); `hikka_community_test.dart` — колекції й статті Hikka (моделі, `HikkaApi`, Slate, посилання); `hikka_slate_test.dart` — текст статей (`HikkaSlateView`): розмітка, списки, цитати, посилання (власний обробник, каталог, браузер), спойлери, картинки й перегляд на весь екран. `hikka_synopsis_test.dart` — опис `HikkaSynopsis`: у згорнутому посилання не діють (дотик лише розгортає), у розгорнутому працюють, короткий текст одразу повністю. `home_services_test.dart` — `HikkaText.compact`, `HikkaAiring.of`, `ContinueWatching`, `AniListBanners` / `TmdbBackdrops` / `BannerArt` (кеш, TTL, запасний пошук). `HikkaTestEnv` (`test/support/hikka_fakes.dart`) — готовий стенд для віджетних тестів Hikka: підмінює `HikkaApi` (`FakeHikka`), зображення, `HikkaPrefs`, `WatchService`, `BannerArt` (AniList віддає банер лише для парних MAL-id; TMDB без ключа), `SongService` (без мережі й диска: пошук «iTunes» знаходить будь-яку пісню — перше слово запиту виконавець; `songRequests`) і `HikkaNav` (`opened` — записані зовнішні посилання); `dispose()` повертає все назад. Віджетні тести `hikka_ui_test.dart` (десктоп, банери, телефон, оболонка `HomeHub`, стани, вузьке вікно) і `mobile_test.dart` використовують його. `FakeHikka.interceptor` — власні відповіді поверх записаних; `HikkaTestEnv` підставляє `HikkaAuth` (гість, без локального сервера, браузер — лише журнал `opened`) і `HikkaMyList`. Акаунт: `hikka_auth_test.dart` (потік входу, локальний сервер, запасне вставлення адреси, токен, вихід), `hikka_lists_test.dart` (запис, збереження без втрати полів, улюблене, синхронізація прогресу), `hikka_lists_ui_test.dart` (вхід у вікні, «Списки» зі статусами, «Мій список» на сторінці аніме, профіль; `FakeAccountServer` — стан акаунта, що змінюється запитами); підроблений сервер входу й списків для сервісних тестів — `test/support/hikka_account_fakes.dart`.
 - Серії з сайтів у плеєрі: кнопки блоку «Дивитись» викликають `WatchLauncher.play(RemoteLaunch)` (`remote_playback.dart`); `PlayerScreen` підписується через `WatchLauncher.attach(state.openRemote)` (відписка в `dispose`) → `PlayerStateController.openRemote(launch)` → `RemoteDriver.start`. `RemoteDriver` (`lib/services/remote_driver.dart`) — чиста логіка без media_kit і віджетів: плеєр для нього — інтерфейс `RemoteEngine` (у застосунку `MpvRemoteEngine`, `remote_engine.dart`; у тестах `FakeEngine`). Фази `RemotePhase` (idle / resolving / opening / playing / failed). Посилання на потік шукається в момент відтворення (`StreamResolver`; живе кілька годин), місце початку передається опцією `Media.start`, позиція зберігається через `StorageService.savePlaybackPosition` (ключ запису `hikka:<slug>#<серія>`), «переглянуто» — за `episodeSeen` (≥ 85 % або ендінґ), автоперехід — за `StorageService.getAutoplayNext()`. Сторож запуску: 30 с (`openTimeout`) і 6 с після помилки mpv (`errorGrace`; помилки бувають дрібні) → наступний не пробований плеєр → «Не вдалося» з «Повторити»; якщо потік завис посеред перегляду — нове посилання з того ж місця (`_recover`, не частіше ніж раз на 30 с).
 - Чого не можна робити із серіями з сайтів: у mpv відкрите лише одне відео, тому в `player.playlist` лежать «синтетичні» елементи `remote://<ключ>` (щоб працювали черга, `currentPlaylistIndex` і заголовок) — `player.next()/previous()`, `reorderQueue` / `removeFromQueue` / `persistQueue` для них не викликати: «Наступна / Попередня» — це `PlayerStateController.playNext()/playPrevious()` (самі розрізняють файли й серії; їх передають у `BottomDock` / `MobileControls` через `onNext` / `onPrevious`), вибір серії — `selectEpisode(i)` (веде в драйвер). `currentFilePath` для серії = ключ запису; `SeekPreviewService.supports()` відхиляє адреси `схема://` (наведення на смужку не показує прев'ю потоку); `remote.stop()` викликають усі `open*` і `returnToHome`.
 - Інтерфейс серій: `RemoteStatusOverlay` (`widgets/remote_status_overlay.dart`: «Шукаю відео…», помилка з діями «Спробувати ще / Інший плеєр / Озвучки та плеєри / Наступна серія / Закрити»; під час стану на телефоні ховається перемотка — `MobileControls.showTransport`), `RemotePanelBody` (`widgets/remote_panel.dart`: вкладки «Серії» / «Озвучка» / «Плеєр» (плеєр і якість) — перемикання на льоту з того ж місця). Бічна панель і шторка на телефоні показують його замість черги файлів, коли `state.remote.active` (`SidePanel(remote:)`, `SidePanelDrawer(remote:)`); «Інформація» показує серію, озвучку й плеєр (адресу потоку не показуємо). Розділи беруться з таймкодів Moon (`chaptersFromTimestamps`), тож «Пропустити опенінг» працює звичайним `SkipButton`; без таймкодів сайту — з AniSkip і аналізу звуку (`SkipService`, правило «Пропуск опенінґу без таймкодів сайту»).
 - Блок «Дивитись» (`widgets/hikka/hikka_watch_section.dart`) стоїть під шапкою сторінки аніме (ПК: назва → `_scores` → `_watch(wide: true)` → жанри → опис; телефон: див. «Сторінка аніме»). Заголовка немає. Головна кнопка `_mainButton` — `AppAccentButton(solid, expand, compact, leading: _playGlyph)` (44 dp, текст `onAccent(accent)` — темний на світлому акценті, трикутник малює `_GlyphPainter`), видна з першої миті («Дивитись / Продовжити · серія N / Дивитись знову»). Під нею `_summary`: мікрофон (жовтий знак — `episodeCheckWarns`), рядок «команда · переглянуто N з M · якість» і сіра плашка 44×38 `_panelButton` (тултіп «Ще», дві повзунки `_Glyph.sliders`); поки нічого не знайдено, `_panelButton` стоїть поруч із кнопкою. Тихий рядок «Наступна серія N · коли» (`_nextEpisodeRow`, з `HikkaAnime.nextEpisode`). Панель «Перегляд» `_openMenu`: телефон — `showModalBottomSheet` у `_PanelSheet` (ручка, «Перегляд», «Закрити»), ПК — `WatchDialogFrame`; вміст `_panelBody` з рядків `SettingsRow`/`SettingsChoiceRow`: «Озвучення»/«Субтитри» (`_variantLine`, `_episodesOf`: «28 з 28 серій» / «1–12 з 28»; тап → `_pickVariant`: телефон — окрема шторка `_PanelSheet`, ПК — `WatchDialogFrame`; плашки `_kindPlate` «Озвучення · N / Субтитри · N», рядки `_variantRow` (ключ `variant-<id>`, аватарка, серії й «оновлено ДД.ММ», жовта крапка `variant-warn-<id>` для `episodeCheckWarns`, жовта галочка у вибраного); вибір → `setPreferredGroup` + `setPinnedGroup` + `setFavoriteChoice`), «Серії» з плашками `_episodeGrid` у `below` (6 у ряд, два ряди навколо наступної, «Показати всі N ›» / «Згорнути»; тап → `play:<ключ>` і закриття; утримання/права кнопка — позначка «переглянуто»), «Якість», «Плеєр», «Джерела перегляду» (→ `SourcesDialog`), «Про команду», «Відкрити на сайті», «Оновити пошук», примітки джерел (`_offerNotes`). Пошук ще нічого не дав → тап по головній кнопці: джерела вимкнено — модалка `WatchDialogs.noSources`, інакше підпис під кнопкою. Ліцензовано → картка «Ліцензовано в Україні» → «Все одно дивитись» → `WatchDialogs.confirmLicensed` (`_ack` лише на цей показ). `bottom` — відступ під блоком (телефон 0: опис іде одразу). Стан — `HikkaRoute.memo['watch']` (`WatchLoad`). Діалоги — `widgets/hikka/hikka_watch_dialogs.dart`.
 - Завантаження серій і офлайн (1.1.6): `DownloadManager` (`lib/services/downloads/download_manager.dart`, `DownloadManager.instance`, ChangeNotifier, `init()` з `main`) — черга (по одній серії; сегменти HLS у 4 потоки — `DownloadWorker`), індекс `<appBasePath>/downloads.json` (запис через `.tmp` + rename), файли в `root` (Android — `files/MikiMiki/downloads`, Windows — `%USERPROFILE%\Videos\Miki Miki`, інша тека — `DownloadPrefs.folder`; тека серії зберігається абсолютною: `<назва>/<Озвучення команда>/<Серія N>`, уже завантажене при зміні теки лишається на місці). Серія — `DownloadItem` (id `джерело|адреса серії`; позиція й «переглянуто» за тим самим `animeKey#epKey`), озвучка — знімок `DownloadGroup` (усі серії: з нього `launch()` будує `RemoteLaunch` без мережі, `offlineStart()` — з якої завантаженої серії почати). Мережа — `NetworkStatus` (`lib/services/network_status.dart`): Android каже сам (`ConnectivityManager` у `MainActivity.kt` → подія `network` {online, metered, type}, метод `networkState`; `certain` — відомо від системи), на ПК — пошук імені після збою запиту й повтор кожні 20 с; `HikkaApi` повідомляє `reportSuccess` / `reportFailure` і без мережі (за системою) не робить повторів. Правила черги: без інтернету чи на мобільному з «Лише через Wi-Fi» (`DownloadPrefs.wifiOnly`, типово так) — чекає (`waitReason`) і продовжує сам, з місця зупинки; мережевий збій — повтор із наростаючою паузою (`retryBase`), повернення мережі — одразу; менше 300 МБ вільно (`storageInfo`, StatFs) чи ENOSPC — «Замало місця»; посилання протухло (401/403/404/410) — нове від сайту, готові сегменти лишаються. Відтворення: `PlayerStateController.remote` має `DownloadAwareResolver` (`download_resolver.dart`) — завантажена серія грає з пристрою (плеєр «Пристрій»: локальний `index.m3u8` або `video.*`, субтитри й звук поруч; ключі AES-128 — `key_N.bin`, ffmpeg відкриває їх лише з `allowed_extensions=ALL`, який media_kit ставить у `demuxer-lavf-o` сам), решта — із сайту, а без мережі (за системою) — одразу зрозуміла помилка. «Розумні» завантаження: `RemoteDriver.onWatched` (лише автоматична позначка) → `DownloadManager.onWatched`: наступна серія (`autoNext`), переглянута — у `trash`, видаляється, коли вмикається інша (`markPlaying`, `deleteWatched`). Фон на Android — `DownloadService.kt` (foreground `dataSync`, сповіщення з прогресом і «Пауза» → `downloadsAction`, wake lock; `SystemControls.downloadService`; зупиняється разом з активністю). Позначки Hikka без мережі — розділ `hikka_pending` у `HikkaMyList` → `flushPending()` (на старті й коли мережа повертається). `WatchService.start` без мережі чи коли сайт не відповідає підставляє завантажені озвучки (`WatchService.downloadedOffer`); `HikkaWatchSection._target` і `QuickPlay.resume` («Продовжити перегляд») без мережі починають з найближчої завантаженої серії. Інтерфейс: «Завантажити серії» в панелі «Перегляд» (`DownloadPicker`), позначки на плашках серій (`DownloadPlateMark`) і в плеєрі (`RemotePanelBody`), сторінки `HikkaRouteKind.downloads` / `downloadShelf` (`DownloadsPage`, `DownloadShelfPage`; `HikkaNav.openDownloads` / `openDownloadShelf`; посилання `miki://open/downloads` з дотику по сповіщенню), полиця «Завантажене» на «Головній» (`DownloadsHomeShelf`; без мережі — першою), `OfflineStrip` над навігацією (`HomeHub`), рядок «Завантаження» в «Профілі» (`downloadsSummary`). Тести: `test/downloads_test.dart` (HLS, воркер, менеджер, резолвер, мережа), `test/downloads_ui_test.dart`; прев'ю — `PREVIEW=1 flutter test --update-goldens test/title_preview_test.dart --plain-name 'завантаження'` → `test/preview/downloads_*.png`.
 - Пропуск опенінґу без таймкодів сайту (1.1.6, `lib/services/skips/`): `SkipService` (`SkipService.instance`; `RemoteDriver(skips:)` з `PlayerStateController`) дає плеєру план `current` (`SkipPlan`: таймкоди, `shift`, `source`, `opBase`) для серії, яку `RemoteDriver.onDuration` передає в `attach(SkipRequest)`; `_onPlan` перебудовує розділи (`chapters`, а в контролері — `currentChapters`), `episodeSeen` бере ті самі таймкоди. Порядок: таймкоди сайту (Moon) як є — і порівнянням з AniSkip вони вчать зсув озвучки (`_learnFromSite`); почуте в цій серії (опенінґ, заставка команди); AniSkip (`aniskip.dart`: `api.aniskip.com/v2/skip-times/{malId}/{ep}`, MAL id — з Hikka; `candidates` = найдовіреніше + найближче за довжиною; кеш `<appBasePath>/aniskip_cache.json`, тиждень, старе служить без мережі), а де в AniSkip для опенінґу / ендінґу / рекапу нічого не підходить — Anime Skip (`anime_skip.dart`; `withFallback` у `skip_align.dart`: друга база заповнює прогалини, а не розмиває точні таймкоди першої; у плані `source` — `basesOf`: «AniSkip», «Anime Skip» чи «AniSkip і Anime Skip»), зсунуте на відомий зсув (`SkipProfiles`, розділ `skip_profiles`: спостереження `site` / `audio`, ручне `user` над усім, заставка, почуті серії; підказка команди `teamHint` лише впорядковує версії). Номер для AniSkip (і для пісень) — лише цілий номер без сезону, коли номери озвучки — це номери Hikka (`RemoteDriver._numberOf` за `EpisodeCheck.numbersHold`, а не `syncSafe`: пропуск у нумерації не заважає; повертає й причину — `onDuration` пише її в журнал). Невідомий зсув → безпечні таймкоди (`alignSkips`: версія AniSkip годиться, коли наше відео довше чи коротше до 75 с — `maxInsert` / `maxCut`; кнопка лише там, де опенінґ є за будь-якого зсуву, що дозволяють довжини, і за кожної версії AniSkip; `TimeStamp.exact = false` → `VideoChapter.autoSkip = false`, автопропуску немає). Аналіз звуку (`audio_probe.dart` — прихований media_kit `Player` з `ao=pcm` пише 8 кГц моно; `audio_print.dart` — відбиток Haitsma–Kalker, крок 16 мс, порівняння з кроком 64 мс, `commonRuns` → `joinRuns` → `listenRuns` / `listenEnding`): перші 240 с цієї й сусідньої серії, а де жодна база не має ендінґу (1.1.7) — ще й останні 240 с, за 8 хв до кінця серії (`progress` від драйвера); Wi-Fi, завантажені файли або мобільний інтернет, коли дозволено («Також через мобільний інтернет», `StorageService.getListenOnMobile`, типово так; тоді лише коли плеєр має 30 с наперед), перемикач «Опенінґ і ендінґ за звуком» (`StorageService.getListenForSkips`); відбитки — `<appBasePath>/skip_prints/*.bin` (початок і кінець окремо, до 200). Завершене завантаження (`DownloadManager.onDone` у `main`) → `SkipService.onDownloaded`: AniSkip про запас для офлайну й аналіз (початок і кінець) разом з іншою завантаженою серією озвучки. Меню «Розділи»: «Зсув таймкодів» (±0,5 с, для всіх серій озвучки), «Опенінґ почався тут» (`openingAt`), примітка `SettingsDrawer.skipNote`. Кнопка «Пропустити заставку» — розділ «Заставка» (`SkipButton.accusative`). Сумнівний «опенінґ» бази (коротший за 75 с на самому початку повної серії, `doubtfulOpening`) — теж «Заставка» (`ChapterType.prologue`, лише кнопка, без картки пісні); `_parts` тоді слухає початок, хоч версія наша, `listenRuns` — без його довжини, а почутий опенінґ прибирає «Заставку», що з ним перекривається. Журнал (тег «пропуск»): `refresh` пише одним рядком озвучку, серію й довжину відео, що дали AniSkip і Anime Skip (`describeTimes`: кожна версія з різницею довжин, «інша версія» — за межами ±75 с) і що з того вийшло (`describePlan`) або «пропусків нема»; той самий план удруге не пишеться. `attach` пише й про аналіз звуку: коли слухатиме або чому ні (`_whyNotListen`: вимкнено, лише Wi-Fi — з типом мережі, немає інтернету). Тести: `test/skips_test.dart`, `test/skips_service_test.dart`, `test/anime_skip_test.dart` (справжні відповіді AniList і Anime Skip для «Саги про Вінланд» 2 у `test/data/skips/`); прев'ю — `PREVIEW=1 flutter test --update-goldens test/skips_preview_test.dart` → `test/preview/skips_p*.png`.
-- Пісні опенінґу й ендінґу (1.1.6, `lib/services/songs/`): `SongService` (`SongService.instance`; `RemoteDriver(songs:)` з `PlayerStateController`) — `RemoteDriver.onDuration` передає серію (`attach(animeKey, epKey, number)`, номер — `_numberOf`), `current` (`EpisodeSongs`: `op` / `ed` — `ThemeSong`, `art` — `SongArt`); зміни `current` будять драйвер (`_changed`), тож меню перебудовується. Дані — з трьох джерел (`combineSongs`): AnimeThemes — лише GraphQL (`https://graphql.animethemes.moe/`, POST `animeThemesQuery(mal)` → `findAnimeByExternalSite(site: MAL, id: [mal])`; REST `api.animethemes.moe` за перевіркою Cloudflare віддає застосунку 503); MyAnimeList — через Tenrai (`tenraiThemes(mal)` = `https://api.tenrai.org/v1/anime/{mal}/themes`, формат Jikan v4 `{data: {openings, endings}}` рядками «1: "Haruka Mirai (ハルカミライ)" by Kankaku Piero (感覚ピエロ) (eps 1-13)» → `songsOfMal` / `songOfMalLine`: «R1:» / «S1:» — повтори й спецвипуски, не свої; «(CV: …)» прибирається; оригінальні імена — у `ThemeSong.nativeArtists`; «eps 158-???» — відкритий кінець; без ключа, 4 запити/с і 120/хв з IP; Jikan більше не існує); теми з `group` («Yorinuki Gintama-san» на сторінці Gintama, «Naruto Shounen-hen», «TV Version») — не свої, беруться лише без групи (`songsOfAnimeThemes`); серії теми — об'єднання діапазонів її версій, версія без серій нічого не додає (Naruto «GO!!!»: v1 78–103, v2 без серій). Основа — пісні AnimeThemes, коли він знає тайтл (серії за версіями точніші), інакше MyAnimeList, інакше список Hikka (`HikkaAnime.ost` → `songsOfHikka`: «Yuusha (勇者)» → `splitNative`, `HikkaOst.spotify`; без серій). `enrichSongs`: MyAnimeList (`full`) додає до пісень AnimeThemes виконавців і серії, яких там немає (Black Clover «Haruka Mirai» — Kankaku Piero), оригінальні назви й імена; Hikka — оригінальні назви й Spotify, але не виконавців (обрізає їх до першого слова: «Tommy» замість Tommy heavenly⁶). Пара (`_twinIn`) шукається за назвою, а коли тезок кілька — ще й за виконавцем (у Black Clover «four» FAKY і «four» Megumi Han). Пісня серії — `pickSong`: з названих серій найвужча (`parseEpisodes`, `ThemeSong.span`), без серій — лише коли така пісня одна. `attach` питає AnimeThemes і Tenrai паралельно (кеш `themes:<mal>` і `tenrai:<mal>`) і пише в журнал (тег «пісні») знайдене або «не знайдено» з тим, що дало кожне джерело (`_sources`). Обкладинка: точна зі сторінки пісні (iTunes lookup за `appleTrackId` у магазині посилання — `appleCountry`; Spotify oEmbed — посилання з Hikka є майже завжди), інакше пошук Apple Music (country=JP) / Deezer зі строгим збігом виконавця (зокрема оригінального імені) й назви (`matchScore`; живі, кавери, інструментальні — ні; без виконавця не шукається); шукається `ThemeSong.query` — оригінальні ім'я й назва, коли відомі. Кеш `<appBasePath>/theme_songs.json` (пісні тайтлу — 14 днів, порожньо — 2, обкладинки й посилання — 60; старе служить без мережі). Інтерфейс: `SongCard` (`lib/widgets/song_card.dart`: верхній лівий кут на радіальному затемненні `_CornerEllipse`, що пропускає дотики; під верхньою панеллю, коли вона видна; перші 8 с розділу опенінґу / ендінґу — `ChapterMath.songStateAt` / `songKindOf` — і з панеллю; ховається під меню й панелями; дотик → `PlayerStateController.openSongDrawer` → сторінка меню `song-op` / `song-ed` у `SettingsDrawer`), `SongCover` (обкладинка через `HikkaImage` + `EqualizerPainter`, рухається, лише коли грає), `MusicAppBadge` (значок сервісу — favicon з його сайту через `HikkaImage`, логотипів у застосунку немає; до завантаження — перша літера). Посилання: `SongService.linksFor` — пряме (AnimeThemes, Spotify з Hikka, Apple з пошуку) або `searchLink`; відкриває `HikkaNav.urlOpener`. Перемикач «Пісня опенінґу й ендінґу» (`StorageService.getShowThemeSongs`). Тести: `test/songs_test.dart` (справжні відповіді AnimeThemes GraphQL для Frieren, Gintama, Black Clover, Naruto, «Монологу травниці» 2, Tenrai для Frieren, Gintama, Black Clover, Naruto, списки пісень Hikka для Gintama і Black Clover, iTunes, Deezer, Spotify у `test/data/songs/`), `test/songs_ui_test.dart`; прев'ю — `PREVIEW=1 flutter test --update-goldens test/songs_preview_test.dart` → `test/preview/songs_p*.png`.
+- Пісні опенінґу й ендінґу (1.1.6, `lib/services/songs/`): `SongService` (`SongService.instance`; `RemoteDriver(songs:)` з `PlayerStateController`) — `RemoteDriver.onDuration` передає серію (`attach(animeKey, epKey, number)`, номер — `_numberOf`), `current` (`EpisodeSongs`: `op` / `ed` — `ThemeSong`, `art` — `SongArt`); зміни `current` будять драйвер (`_changed`), тож меню перебудовується. Дані — з трьох джерел (`combineSongs`): AnimeThemes — лише GraphQL (`https://graphql.animethemes.moe/`, POST `animeThemesQuery(mal)` → `findAnimeByExternalSite(site: MAL, id: [mal])`; REST `api.animethemes.moe` за перевіркою Cloudflare віддає застосунку 503); MyAnimeList — через Tenrai (`tenraiThemes(mal)` = `https://api.tenrai.org/v1/anime/{mal}/themes`, формат Jikan v4 `{data: {openings, endings}}` рядками «1: "Haruka Mirai (ハルカミライ)" by Kankaku Piero (感覚ピエロ) (eps 1-13)» → `songsOfMal` / `songOfMalLine`: «R1:» / «S1:» — повтори й спецвипуски, не свої; «(CV: …)» прибирається; оригінальні імена — у `ThemeSong.nativeArtists`; «eps 158-???» — відкритий кінець; без ключа, 4 запити/с і 120/хв з IP; Jikan більше не існує); теми з `group` («Yorinuki Gintama-san» на сторінці Gintama, «Naruto Shounen-hen», «TV Version») — не свої, беруться лише без групи (`songsOfAnimeThemes`); серії теми — об'єднання діапазонів її версій, версія без серій нічого не додає (Naruto «GO!!!»: v1 78–103, v2 без серій). Основа — пісні AnimeThemes, коли він знає тайтл (серії за версіями точніші), інакше MyAnimeList, інакше список Hikka (`HikkaAnime.ost` → `songsOfHikka`: «Yuusha (勇者)» → `splitNative`, `HikkaOst.spotify`; без серій). `enrichSongs`: MyAnimeList (`full`) додає до пісень AnimeThemes виконавців і серії, яких там немає (Black Clover «Haruka Mirai» — Kankaku Piero), оригінальні назви й імена; Hikka — оригінальні назви й Spotify, але не виконавців (обрізає їх до першого слова: «Tommy» замість Tommy heavenly⁶). Пара (`_twinIn`) шукається за назвою, а коли тезок кілька — ще й за виконавцем (у Black Clover «four» FAKY і «four» Megumi Han). Пісня серії — `pickSong`: з названих серій найвужча (`parseEpisodes`, `ThemeSong.span`), без серій — лише коли така пісня одна. `attach` питає AnimeThemes і Tenrai паралельно (кеш `themes:<mal>` і `tenrai:<mal>`) і пише в журнал (тег «пісні») знайдене або «не знайдено» з тим, що дало кожне джерело (`_sources`). Обкладинка: точна зі сторінки пісні (iTunes lookup за `appleTrackId` у магазині посилання — `appleCountry`; Spotify oEmbed — посилання з Hikka є майже завжди), інакше пошук Apple Music (country=JP) / Deezer зі строгим збігом виконавця (зокрема оригінального імені) й назви (`matchScore`; живі, кавери, інструментальні — ні; без виконавця не шукається); шукається `ThemeSong.query` — оригінальні ім'я й назва, коли відомі. Кеш `<appBasePath>/theme_songs.json` (пісні тайтлу — 14 днів, порожньо — 2, обкладинки й посилання — 60; старе служить без мережі). Інтерфейс: `SongCard` (`lib/widgets/song_card.dart`: верхній лівий кут на радіальному затемненні `_CornerEllipse`, що пропускає дотики; під верхньою панеллю, коли вона видна; перші 8 с розділу опенінґу / ендінґу — `ChapterMath.songStateAt` / `songKindOf` — і з панеллю; ховається під меню й панелями; дотик → `PlayerStateController.openSongDrawer` → сторінка меню `song-op` / `song-ed` у `SettingsDrawer`), `SongCover` (обкладинка через `HikkaImage` + `EqualizerPainter`, рухається, лише коли грає), `MusicAppBadge` (значок сервісу — favicon з його сайту через `HikkaImage`, логотипів у застосунку немає; до завантаження — перша літера). Посилання: `SongService.linksFor` — пряме (AnimeThemes, Spotify з Hikka, Apple з пошуку) або `searchLink`; відкриває `HikkaNav.urlOpener`. Перемикач «Пісня опенінґу й ендінґу» (`StorageService.getShowThemeSongs`). Сторінка тайтлу (1.1.8): полиця «Музика» бере пісні з `HikkaAnime.ost` поодинці (`songOfHikka`, номер як у списку), доповнені AnimeThemes і Tenrai (`SongService.hikkaSong` → `enrichHikkaSong`: повні й оригінальні імена виконавців, тезки — за номером), обкладинки — `SongService.instance.artOf(song, works: назви тайтлу)` (той самий кеш, ключ `art2:`; пісню персонажів — «リコ(CV:…)» — впізнає оригінальна назва + назва тайтлу в альбомі, з повторним пошуком iTunes лише за оригінальною назвою); `_norm` зводить довгі голосні («Zetsubō» = «Zetsubou»); iTunes Search — по черзі (`_itunesSearch`, `itunesGap`: у застосунку 3 с, 403 — ще раз після паузи, не запам'ятовується); YouTube Music — InnerTube (`ytMusicSearch`, POST `ytMusicSearchBody`: клієнт WEB_REMIX, спершу всі результати, далі фільтр «Songs» з тієї ж відповіді — `ytMusicSongsParams`, у журнал — `ytMusicTracks`; `artOfYtMusic` бере лише `MUSIC_VIDEO_TYPE_ATV`, виконавець і альбом — за `pageType`), шукається завжди, коли відомий виконавець (і після обкладинки зі сторінки Spotify / Apple — `_withYouTube`), дає `SongArt.youtube` → `linksFor` прямі посилання YouTube Music і YouTube, обкладинку — лише коли інших немає; кеш `art4:`. З IP дата-центру YouTube Music не віддає треків — `ytmusic_haru_songs.json` зібрано за формату справжньої відповіді (`ytmusic_haru_videos.json`), дотик по плитці — `HikkaSongDialog` (`linksFor`: пісня або пошук); від перемикача не залежить — він про плеєр. Тести: `test/songs_test.dart` (справжні відповіді AnimeThemes GraphQL для Frieren, Gintama, Black Clover, Naruto, «Монологу травниці» 2, Tenrai для Frieren, Gintama, Black Clover, Naruto, списки пісень Hikka для Gintama і Black Clover, iTunes, Deezer, Spotify у `test/data/songs/`), `test/songs_ui_test.dart`; прев'ю — `PREVIEW=1 flutter test --update-goldens test/songs_preview_test.dart` → `test/preview/songs_p*.png`.
 - Назви й кадри серій (1.1.6, `lib/services/episode_guide.dart`): `EpisodeGuideService` (`EpisodeGuideService.instance`) — `load(animeKey, from, to)` / `peek` (зібране за останні 30 хв) → `EpisodeGuide` (`GuideEpisode` за номером MyAnimeList: `uk`, `en`, `ja`, `aired`, `still` / `stillUrl` — `image.tmdb.org/t/p/w300`, `runtime`, `filler`, `recap`). MAL id — `HikkaApi.malIdOf`. Англійські назви, дати й позначки — MyAnimeList через Tenrai (`api.tenrai.org/v1/anime/{mal}/episodes`, сторінки по 100 — `malEpisodesOf`); українські назви й кадри — TheMovieDB (`language=uk-UA`, ключ — `BackendClient.effectiveTmdbKey`, v4 заголовком, v3 параметром; `isUkrainianTitle`: кирилиця, без суто російських літер, не заглушка «Епізод 5»): шоу шукається за назвами тайтлу (`TmdbBackdrops.searchQueries`, `tmdbShowsOf` — японські, інакше анімаційні) і береться перше, де за датою виходу збіглася бодай половина серій (`matchByDate`: ±1 день, кілька серій за день — по черзі; сезони — `seasonsBetween`); коли Tenrai недоступний — назви з Anime Skip (`AnimeSkip.names`, `animeSkipNames`). Після TMDB — MoonAnime через бекенд (`BackendClient.guide`, `moonEpisodesOf` / `MoonEpisode`: `t` назва, `d` секунди, `a` опис, `i` шлях зменшеного кадру на Hosting, `f` / `r`; у кеші `moon:<mal>` — доба): українська назва — TMDB, потім MoonAnime; кадр — TMDB, потім MoonAnime (`GuideEpisode.still` — повна адреса); `seconds` і `about` — лише з MoonAnime (у рядку «23:40» замість «24 хв», опис — у підказці на ПК). Кеш `<appBasePath>/episode_guide.json`: сторінка MAL — 14 днів (остання сторінка онґоїнґу — день), шоу TMDB — 60 днів (не знайдено — 3), сезони — 3, серії сезону — 2 / 7 / 30 днів (свіжий / без перекладів / решта); старе служить без мережі. Журнал — тег «назви». Панель «Перегляд» (`RemotePanelBody`) бере номери з `RemoteDriver.malNumbers` (те саме правило, що для AniSkip), назву — `uk`, інакше назву з сайту (`siteEpisodeTitle`: «Серія 13 - Нацу проти Юкі»), інакше `en`; є кадри — рядки з кадрами, нема — рядки з номером, нема назв — плашки; поки назви йдуть — сірі рядки-заготовки; утримання рядка — деталі серії з описом (картка чи сторінка панелі). Тести: `test/episode_guide_test.dart` (справжні відповіді Tenrai у `test/data/guide/`; відповіді TMDB — у його формі, вигадані), `remote_ui_test.dart` (група «список із назвами», `FakeGuide`). Живий замір покриття (TMDB проти MoonAnime на популярних і нещодавно оновлених тайтлах MoonAnime): `test/episode_guide_live_test.dart` — лише з ключами в змінних середовища (`MOON_API_KEY`, `TMDB_KEY`), без них пропускається.
 - Прокрутка й карусель (v34): `main.dart` → `AppScrollBehavior` (`app_ui_kit.dart`; на краю — `StretchingOverscrollIndicator`, як в Android 12+, а не світіння; обрізання під час розтягування — як у самого списку, `details.decorationClipBehavior`: ряди з `Clip.none`, як жанри тайтлу, не втрачають плашок за краями); `AppScrollbar`/усі `RawScrollbar` — `thumbVisibility: false` + згасання за ~0,9 с (на ПК `interactive`); `HikkaBannerCarousel` на вузьких екранах безкінечна (`_loops` віртуальних кіл, `_loopMode`, перецентрування в `_tick`), на широких — зі стрибком на початок; `AppDropdownOption` має `leading/title/subtitle/subtitleIcon` (розширений вигляд пункту), `AppAccentButton.solid` — головна дія сторінки.
 - Налаштування джерел перегляду — `SourcesDialog` (`widgets/hikka/sources_dialog.dart`): найбільша якість, плеєр за замовчуванням (Авто / Moon / Ashdi), поріг «Серія вважається переглянутою після» і «Зараховувати за ендінґом», пріоритет команд озвучення (`StorageService.get/saveWatchTeamPriority`; список команд — випадний `AppSearchDropdown` у режимі `multiSelected` із пошуком і `onAddCustom`; команди беруться з `MikaiSource.allTeams()` + `StorageService.getKnownTeams()`) і перемикач «Спершу повні озвучення» (`getPreferFullDub`). Сайтів і ключів тут немає: перемикач сайтів зник (`SourceRegistry.isEnabled` ігнорує вимкнення єдиного джерела), ключі API та власний клієнт Hikka — у налаштуваннях, вкладка «Розробник». Відкривається з блоку «Дивитись» (кнопка «Джерела») і з налаштувань каталогу (розділ «Перегляд»).
@@ -303,15 +305,17 @@
 - **BannerArt** (р.173)
   - `load()` р.223
 
-### `lib/services/continue_watching.dart` (227 р.)
+### `lib/services/continue_watching.dart` (237 р.)
 «Продовжити перегляд»: `ContinueWatching.recent({store, limit})` — тайтли Hikka (ключ `hikka:<slug>` у `WatchStore`) з останньою відкритою серією, найновіші першими; `load({store, api, limit, allowAdult})` → `ContinueItem` (`anime`, `episodeKey`, `at`, `episodeLabel` «Серія 3» / «Сезон 2 · серія 5», `episodeShort` «С2 · Е5»): запити до Hikka йдуть паралельно, збійні, 18+ (без дозволу) і завершені, повністю переглянуті тайтли пропускаються; `episodeCaption` / `episodeShort` — підписи за ключем серії.
 
 - **ContinueItem** (р.17)
 - **ContinueWatching** (р.51)
-  - `episodeCaption()` р.58
-  - `episodeShort()` р.66
-  - `recent()` р.77
-  - `load()` р.150
+  - `keyOfSlug()` р.58
+  - `episodeCaption()` р.61
+  - `episodeShort()` р.69
+  - `availabilitySignature()` р.112
+  - `refreshAvailability()` р.122
+  - `load()` р.159
 
 ### `lib/services/downloads/hls_media.dart` (255 р.)
 Медіаплейлисти HLS для завантажень (чиста логіка): `parseHlsMedia(text, base)` → `HlsMedia` (сегменти з тривалістю, номером, `BYTERANGE` з неявними зсувами, `HlsKey` AES-128 / `SAMPLE-AES`, `HlsMap` для fMP4, розриви, `ENDLIST`; `unsupportedEncryption`), `buildLocalPlaylist` (локальна копія: нумерація з 0, неявний IV виписано явно, `key_N.bin`, `init_N.mp4`), `hlsIv`, `segmentExtension`.
@@ -457,60 +461,83 @@
 - `checkEpisodes()` (р.124)
 - `checkGroup()` (р.258)
 
-### `lib/services/hikka_api.dart` (786 р.)
+### `lib/services/hikka_api.dart` (850 р.)
 Клієнт api.hikka.io (див. правило про дані Hikka; запити акаунта — `auth: true`, токен у заголовку `auth`, див. правило «Акаунт Hikka»): `HikkaApi.instance`, підставний `sender` / `retryDelay` для тестів, `networkCalls`, `clearCache()`; `HikkaException(kind, …)` з українським `message` (мережа / не знайдено / сервер / відповідь). Транспорт `_IoTransport` відкидає `HttpClient` після збою (м'яке закриття) і перевіряє DNS; `HikkaApi.describeError(e)`; повтори: мережа до 3 спроб, тайм-аут і 5xx / 429 — до 2; усе пишеться в `AppLog` (тег `hikka`). Колекції й статті: `collections({contentType, sort: 'popular' | 'new', page, size, allowAdult})` (колекції 18+ відкидаються, якщо `allowAdult` вимкнено), `collection(reference)`, `articles({category, sort: 'new' | 'top', page, size})`, `article(slug)`; `User-Agent` — `AppIdentity.userAgent`. `malIdOf(animeKey)` — id MyAnimeList для `hikka:<slug>` (AniSkip, пісні).
 
-- **HikkaErrorKind** (р.20)
-- **HikkaException** (р.22)
-- **HikkaRequest** (р.50)
-- **HikkaResponse** (р.61)
-- **_IoTransport** (р.77)
-  - `send()` р.94
-- **_CacheEntry** (р.135)
-- **HikkaApi** (р.141)
-  - `Function()` р.170
-  - `Function()` р.173
-  - `Function()` р.175
-  - `Function()` р.176
-  - `clearCache()` р.188
-  - `describeError()` р.200
-  - `anime()` р.444
-  - `malIdOf()` р.453
-  - `person()` р.473
-  - `franchise()` р.513
-  - `character()` р.546
-  - `collection()` р.612
-  - `article()` р.638
-  - `exchangeToken()` р.653
-  - `me()` р.661
-  - `tokenReference()` р.664
-  - `revokeToken()` р.666
-  - `myWatch()` р.669
-  - `saveWatch()` р.679
-  - `removeWatch()` р.683
-  - `watchStats()` р.709
-  - `isFavourite()` р.713
-  - `setFavourite()` р.724
-  - `user()` р.741
-  - `userStats()` р.749
-  - `followStats()` р.757
-  - профіль (публічний): `user()`, `userStats()`, `followStats()`, `userActivity()`, `userHistory()` (лише аніме), `favouriteCharacters()`; `articles(author:)`, `collections(author:)`
+- **HikkaErrorKind** (р.22)
+- **HikkaException** (р.24)
+  - `toString()` р.49
+- **HikkaRequest** (р.52)
+- **HikkaResponse** (р.63)
+- **HikkaSender** (р.71)
+- **_IoTransport** (р.79)
+  - `send()` р.96
+- **_CacheEntry** (р.137)
+- **HikkaApi** (р.143)
+  - `clearCache()` р.190
+  - `describeError()` р.202
+  - `searchAnime()` р.433
+  - `anime()` р.450
+  - `malIdOf()` р.466
+  - `animeCharacters()` р.472
+  - `animeStaff()` р.479
+  - `person()` р.486
+  - `personAnime()` р.494
+  - `personCharacters()` р.505
+  - `recommendations()` р.515
+  - `franchise()` р.526
+  - `genres()` р.533
+  - `schedule()` р.543
+  - `character()` р.559
+  - `searchCharacters()` р.567
+  - `characterAnime()` р.578
+  - `characterVoices()` р.588
+  - `collections()` р.601
+  - `collection()` р.625
+  - `articles()` р.636
+  - `article()` р.651
+  - `exchangeToken()` р.666
+  - `me()` р.674
+  - `tokenReference()` р.677
+  - `revokeToken()` р.679
+  - `myWatch()` р.682
+  - `saveWatch()` р.692
+  - `removeWatch()` р.696
+  - `watchList()` р.705
+  - `watchStats()` р.722
+  - `isFavourite()` р.726
+  - `setFavourite()` р.737
+  - `favourites()` р.746
+  - `user()` р.754
+  - `userStats()` р.762
+  - `followStats()` р.770
+  - `animeComments()` р.779
+  - `commentThread()` р.783
+  - `voteComment()` р.788
+  - `writeAnimeComment()` р.796
+  - `searchUsers()` р.802
+  - `hikkaFollowers()` р.813
+  - `hikkaFollowing()` р.821
+  - `userActivity()` р.829
+  - `userHistory()` р.838
+  - `favouriteCharacters()` р.845
 
-### `lib/services/hikka_auth.dart` (402 р.)
+### `lib/services/hikka_auth.dart` (464 р.)
 Вхід в акаунт Hikka (правило «Акаунт Hikka»): `HikkaAuth` (ChangeNotifier; `instance`; `phase`, `signedIn`, `token`, `me`, `username`, `error`, `busy`, `loopbackReady`, `syncProgress` (+ сеттер), `authorizeUrl`, `redirectUri`, `scopes`; `startLogin()`, `cancelLogin()`, `submit(текст)` (запасний шлях), `parseReference(текст)`, `refresh()`, `signOut()`, `setCustomClient(ref, secret)`; залежності підміняються в конструкторі: `api`, `load`/`save`, `urlOpener`, `loopbackFactory`, `loginTimeout`) і `HikkaLoopback` (тимчасовий `HttpServer` на `127.0.0.1:47615`, лише GET `/auth/confirm`, перевірка Host, відповідь-сторінка «Можна повертатися в застосунок»).
 
-- **HikkaAuthPhase** (р.23)
-- **HikkaAuth** (р.25)
-  - `setCustomClient()` р.125
-  - `startLogin()` р.144
-  - `cancelLogin()` р.187
-  - `submit()` р.199
-  - `refresh()` р.252
-  - `signOut()` р.263
-  - `parseReference()` р.316
-- **HikkaLoopback** (р.334)
-  - `start()` р.344
-  - `close()` р.396
+- **HikkaAuthPhase** (р.24)
+- **HikkaAuth** (р.26)
+  - `syncProgress()` р.124
+  - `setCustomClient()` р.142
+  - `startLogin()` р.161
+  - `cancelLogin()` р.204
+  - `submit()` р.216
+  - `refresh()` р.307
+  - `signOut()` р.318
+  - `parseReference()` р.371
+- **HikkaLoopback** (р.389)
+  - `start()` р.399
+  - `close()` р.457
 
 ### `lib/services/hikka_client_key.dart` (63 р.)
 Вбудований клієнт Hikka («Miki Miki»): референс і ключ лише замасковані (XOR двох масивів, не рядки). `HikkaClientKey.reference` / `secret` збирають значення в памʼяті, `testOverride` — підміна в тестах. Літералів ключа ніде не писати.
@@ -576,62 +603,69 @@
   - `unmarkEpisode()` р.290
   - `flushPending()` р.318
 
-### `lib/services/hikka_markdown.dart` (613 р.)
+### `lib/services/hikka_markdown.dart` (665 р.)
 Розбір Markdown з Hikka у прості блоки (абзаци, списки, цитати, спойлери `:::spoiler`; посилання, жирний, курсив; HTML-сутності, нульова ширина): `HikkaMarkdown.parse` / `plain`, `HikkaMarkdown.classify(url)` → `HikkaLinkTarget` (аніме / персонаж каталогу чи зовнішнє посилання). Без Flutter — покрито тестами. `HikkaLinkKind` тепер ще й `collection` / `article`: `hikka.io/collections/<id>` і `hikka.io/articles/<slug>` відкриваються всередині застосунку.
 
-- **MdSpan** (р.9)
-- **MdBlock** (р.35)
-- **MdParagraph** (р.40)
-- **MdListItem** (р.48)
-- **MdQuote** (р.55)
-- **MdSpoiler** (р.62)
-- **HikkaLinkKind** (р.71)
-- **HikkaLinkTarget** (р.74)
-- **HikkaMarkdown** (р.106)
-  - `parse()` р.110
-  - `plain()` р.118
-  - `parseInline()` р.289
+- **MdSpan** (р.10)
+  - `toString()` р.36
+- **MdBlock** (р.39)
+- **MdParagraph** (р.44)
+- **MdListItem** (р.52)
+- **MdQuote** (р.59)
+- **MdSpoiler** (р.66)
+- **HikkaLinkKind** (р.75)
+- **HikkaLinkTarget** (р.78)
+  - `classify()` р.89
+- **HikkaMarkdown** (р.111)
+  - `parse()` р.115
+  - `plain()` р.127
+  - `parseInline()` р.311
 
-### `lib/services/hikka_nav.dart` (368 р.)
+### `lib/services/hikka_nav.dart` (402 р.)
 Навігація застосунку: `MainTab` (Головна · Огляд · Списки · Профіль, `label`), `HikkaTab` (розділи «Огляду»: Усе · Календар · Каталог · Колекції · Статті · Персонажі), `HikkaRouteKind` / `HikkaRoute` (відкрита сторінка: вид, slug, `seed` — дані зі списку для миттєвої шапки, `scroll`, `memo`), `HikkaNav` — одинак `HikkaNav.instance` (`ChangeNotifier`; власний стек, не `Navigator`, до 40 сторінок): `main`, `tab`, `routes`, `top`, `canGoBack`; `setMain` (повторний тап по вкладці веде на її корінь), `setTab`, `openCatalog(filters, {focusSearch})` / `openSearch()` (одноразово: `takePendingFilters`, `takeFocusSearch` / `wantsSearchFocus`), `openAnime` / `openCharacter` / `openFranchise` / `openAnimeCharacters` / `openCollection` / `openArticle` / `openLocalLibrary` (повторне відкриття тієї самої сторінки згортається, порожній slug ігнорується), `openLink(url)` (всередину застосунку чи в браузер через `urlOpener`), `back()` (охоронці `addBackGuard` → стек → з іншої вкладки на «Головну» → `false`), `reset()`. Усе пишеться в `AppLog` (тег `навігація`).
 
-- **MainTab** (р.12)
-- **HikkaTab** (р.23)
-- **HikkaRouteKind** (р.35)
-- **HikkaRoute** (р.38)
-  - `toString()` р.61
-- **HikkaNav** (р.67)
-  - `immersive()` р.69
-  - `setMain()` р.99
-  - `setTab()` р.110
-  - `openCatalog()` р.122
-  - `openSearch()` р.139
-  - `takePendingFilters()` р.142
-  - `takeFocusSearch()` р.151
-  - `releaseTyping()` р.162
-  - `openAnime()` р.183
-  - `openCharacter()` р.187
-  - `openNotifications()` р.192
-  - `openPerson()` р.195
-  - `openAnimeStaff()` р.202
-  - `openFranchise()` р.206
-  - `openAnimeCharacters()` р.210
-  - `openCollection()` р.214
-  - `openSettings()` р.226
-  - `openArticle()` р.231
-  - `openLists()` р.240
-  - `openUser()` р.250
-  - `openLocalLibrary()` р.262
-  - `openAdmin()` р.265
-  - `openDownloads()` р.268
-  - `openDownloadShelf()` р.275
-  - `openLink()` р.284
-  - `addBackGuard()` р.306
-  - `removeBackGuard()` р.308
-  - `back()` р.312
-  - `reset()` р.346
-- **TypingReleaseObserver** (р.361)
-  - `didPush()` р.363
+- **MainTab** (р.14)
+- **HikkaTab** (р.25)
+- **HikkaRouteKind** (р.38)
+- **HikkaRoute** (р.41)
+  - `toString()` р.64
+- **HikkaNav** (р.70)
+  - `immersive()` р.72
+  - `setMain()` р.102
+  - `setTab()` р.113
+  - `openCatalog()` р.125
+  - `openSearch()` р.142
+  - `takePendingFilters()` р.145
+  - `takeFocusSearch()` р.154
+  - `releaseTyping()` р.165
+  - `openAnime()` р.186
+  - `openCharacter()` р.190
+  - `openNotifications()` р.195
+  - `openPerson()` р.198
+  - `openAnimeStaff()` р.205
+  - `openFranchise()` р.209
+  - `openAnimeCharacters()` р.213
+  - `openCollection()` р.217
+  - `openSettings()` р.229
+  - `openArticle()` р.234
+  - `openLists()` р.243
+  - `openUser()` р.253
+  - `openMikiUser()` р.266
+  - `openMikiSearch()` р.276
+  - `openMikiMedia()` р.283
+  - `openMikiEdit()` р.286
+  - `openMikiPeople()` р.289
+  - `openLocalLibrary()` р.296
+  - `openAdmin()` р.299
+  - `openDownloads()` р.302
+  - `openDownloadShelf()` р.309
+  - `openLink()` р.318
+  - `addBackGuard()` р.340
+  - `removeBackGuard()` р.342
+  - `back()` р.346
+  - `reset()` р.380
+- **TypingReleaseObserver** (р.395)
+  - `didPush()` р.397
 
 ### `lib/services/hikka_pager.dart` (107 р.)
 `HikkaPager<T>` — посторінкове завантаження списків (`reload`, `loadMore`, `retry`, `items`, `total`, `hasMore`, `error`); захист від застарілих відповідей (покоління).
@@ -789,75 +823,75 @@
   - `sample()` р.201
   - `dispose()` р.265
 
-### `lib/services/player_state_controller.dart` (1730 р.)
+### `lib/services/player_state_controller.dart` (1756 р.)
 ГОЛОВНИЙ стан плеєра (ChangeNotifier): Player, VideoController, плейлист, драйвери/меню (drawerOwner, _drawerStack), side panel, stats, fullscreen, збереження позиції, live-знімок прев'ю. `chromeTitle` (для серій із сайтів — назва аніме) і `chromeSubtitle({quality})` («Серія 6 з 28 · Inari», на ПК ще « · 1080p»; черга файлів — «Серія 2 з 3») — назва й сірий рядок у керуванні. Також: `anime4k` (Anime4kController), `keyScheme` / `setKeyScheme()`, `osd` + `showOsd()`, прямі команди mpv (`mpv()`, `mpvGet()`), скриншот, always-on-top, `onShowShortcuts`. Часті значення — окремі нотифікатори, що не перебудовують екран: `liveStats` (опитування статистики, `currentStats`), `volumeState` (`VolumeState`). Наявність файлів черги перевіряється паралельно й асинхронно. `handleBack()` / Esc (`PlayerActions.escape`) спершу питають `panelStepBack()` (панель «Перегляд» повертається з деталей серії чи внутрішньої сторінки до списку). Телефон: панелі показує тап (`toggleControlsByTouch()`, `touchActivity()`); `isInPip`, `pipSupported`, `enterPip()`, автовхід у PiP (`_syncPipArm`); `rotationLocked`, `toggleRotation()`, `unlockRotation()`; `handleBack()` (кнопка «Назад»); `onAppBackgrounded()` (пауза + збереження позиції + на Android відпускає апаратний декодер, `_parkDecoder`), `onAppForegrounded()` (повертає декодер); `_onEngineStall` (OSD «Відео зависло»), `_watchLag` / `_onLag` (раз на секунду, поки `anime4k.active` і застосунок на екрані: `AvLagGuard`; крок → `anime4k.holdDedup()` / `rest()`, `player.seek` туди, де звук, OSD «Синхронізацію відновлено» / «Anime4K призупинено», рядок у журналі з тегом `синхронізація`), `_watchDecoder` (рядки mpv про збій апаратного декодера → OSD, раз на файл); `showOsdMessage()` для жестів; системні панелі (immersive у плеєрі, edge-to-edge на головній) та яскравість синхронізує `_syncSystemUi()` при кожному `notifyListeners()`. `toggleFullscreen()` на телефоні нічого не робить. Серії із сайтів: поле `remote` (`RemoteDriver` + `MpvRemoteEngine`), `openRemote(RemoteLaunch)` (скидає панелі й розділи, запускає драйвер), `playNext()` / `playPrevious()` (файли → `player.next/previous`, серії → драйвер; на краях — OSD «Це остання / перша серія»), `openSidePanel(type)`, `selectEpisode(i)` у режимі серій веде в `remote.open`. `_bindRemote()`: `onSession` / `onEntry` наповнюють `playlistItems` синтетичними `remote://…` і виставляють заголовок, розділи (`currentChapters` з таймкодів), `onMessage` → `showOsd`. У потоках плеєра: тривалість → `remote.onDuration`, завершення → `onCompleted`, помилка → `onPlayerError`, тік → `tick`. Операції з чергою файлів (`persistQueue`, `addMediaToQueue`, `reorderQueue`, `removeFromQueue`, `clearQueueExceptCurrent`) для серій нічого не роблять; `remote.stop()` — у кожному `open*` і в `returnToHome`. Субтитри й звук: `_applyTrackDefaults(tracks)` (автовибір за мовами з налаштувань через `TrackDefaults.plan`; пропускається після ручного вибору `_trackChoiceManual` і для серій із сайтів; `_resetAutoTracks()` у кожному `open*` і при зміні елемента черги; OSD «Субтитри»), `setSubtitleTrack` / `setAudioTrack(track, {closeMenu})`, зовнішні субтитри `addExternalSubtitle(path)`, `handleDroppedFiles(paths)`, `pickSubtitleFile()`, `subtitleExtensions`, `isSubtitleFile`. `PlayerConfiguration(libass: true, libassAndroidFont: …)` — шрифт для субтитрів на Android. Журнал і орієнтація: тег `дія` у публічних методах; `PlayerDiagnostics` (`_diag`, контекст — шейдери / джерело / PiP, `_diagContext`); `PlayerConfiguration.logLevel` = `v` у детальному режимі, докладні рядки libmpv не потрапляють у `mpvLogs` (лише у файл); орієнтація — `_orientation` (`OrientationPolicy`), `rotationLocked` — геттер, `refreshOrientationPreference()`, `_syncSystemUi` викликає `enterPlayer` / `leavePlayer`. Знімки кадру лягають у `Зображення/MikiMiki` (`AppIdentity.shortName`). Затримка звуку: `audioDelayKey` (серії — `r|animeKey|озвучка`, файли — `l|тека`), `_applyAudioDelay()` викликається на першу тривалість нового файлу й повертає твору його `audio-delay` (mpv інакше тягне значення попередньої серії). `returnToHome()`: `isCollapsed = false` ставиться лише перед фінальним `notifyListeners()`, щоб «хрестик» мініплеєра не розгортав плеєр (і не мигала орієнтація).
 
-- **PlayerStateController** (р.50)
-  - `chromeSubtitle()` р.109
-  - `setSeekDragging()` р.175
-  - `collapsePlayer()` р.219
-  - `expandPlayer()` р.229
-  - `init()` р.237
-  - `pointerInZone()` р.440
-  - `hoverHold()` р.460
-  - `refreshSettings()` р.471
-  - `handleInteraction()` р.473
-  - `toggleControlsByTouch()` р.476
-  - `touchActivity()` р.491
-  - `refreshOrientationPreference()` р.516
-  - `notifyListeners()` р.638
-  - `showOsdMessage()` р.799
-  - `enterPip()` р.802
-  - `toggleRotation()` р.820
-  - `unlockRotation()` р.836
-  - `handleBack()` р.847
-  - `panelStepBack()` р.874
-  - `onAppBackgrounded()` р.877
-  - `onAppForegrounded()` р.902
-  - `persistQueue()` р.962
-  - `openQueue()` р.969
-  - `openFileOrPlaylist()` р.1018
-  - `openMultipleFiles()` р.1046
-  - `pickAndOpenFile()` р.1077
-  - `addMediaToQueue()` р.1087
-  - `reorderQueue()` р.1108
-  - `removeFromQueue()` р.1121
-  - `clearQueueExceptCurrent()` р.1132
-  - `selectEpisode()` р.1145
-  - `playNext()` р.1160
-  - `playPrevious()` р.1170
-  - `openRemote()` р.1182
-  - `openDrawer()` р.1232
-  - `openSongDrawer()` р.1250
-  - `openSubDrawer()` р.1255
-  - `backDrawer()` р.1261
-  - `closeDrawers()` р.1267
-  - `closeSidePanel()` р.1273
-  - `toggleSidePanel()` р.1279
-  - `openSidePanel()` р.1288
-  - `setSpeed()` р.1295
-  - `setSubtitleTrack()` р.1303
-  - `setAudioTrack()` р.1310
-  - `addExternalSubtitle()` р.1319
-  - `isSubtitleFile()` р.1331
-  - `handleDroppedFiles()` р.1338
-  - `pickSubtitleFile()` р.1353
-  - `changeHwdec()` р.1405
-  - `toggleFullscreen()` р.1416
-  - `enterMiniPlayer()` р.1457
-  - `exitMiniPlayer()` р.1490
-  - `returnToHome()` р.1511
-  - `openStatsOverlay()` р.1535
-  - `closeStatsOverlay()` р.1552
-  - `setVolumeDelta()` р.1565
-  - `toggleMute()` р.1581
-  - `mpv()` р.1596
-  - `mpvGet()` р.1607
-  - `showOsd()` р.1611
-  - `setKeyScheme()` р.1637
-  - `toggleAlwaysOnTop()` р.1644
-  - `takeScreenshot()` р.1656
-  - `dispose()` р.1699
+- **PlayerStateController** (р.52)
+  - `chromeSubtitle()` р.131
+  - `setSeekDragging()` р.197
+  - `collapsePlayer()` р.241
+  - `expandPlayer()` р.251
+  - `init()` р.259
+  - `pointerInZone()` р.463
+  - `hoverHold()` р.483
+  - `refreshSettings()` р.494
+  - `handleInteraction()` р.496
+  - `toggleControlsByTouch()` р.499
+  - `touchActivity()` р.514
+  - `refreshOrientationPreference()` р.539
+  - `notifyListeners()` р.661
+  - `showOsdMessage()` р.822
+  - `enterPip()` р.825
+  - `toggleRotation()` р.843
+  - `unlockRotation()` р.859
+  - `handleBack()` р.870
+  - `panelStepBack()` р.897
+  - `onAppBackgrounded()` р.900
+  - `onAppForegrounded()` р.925
+  - `persistQueue()` р.985
+  - `openQueue()` р.992
+  - `openFileOrPlaylist()` р.1041
+  - `openMultipleFiles()` р.1069
+  - `pickAndOpenFile()` р.1100
+  - `addMediaToQueue()` р.1110
+  - `reorderQueue()` р.1131
+  - `removeFromQueue()` р.1144
+  - `clearQueueExceptCurrent()` р.1155
+  - `selectEpisode()` р.1168
+  - `playNext()` р.1183
+  - `playPrevious()` р.1193
+  - `openRemote()` р.1205
+  - `openDrawer()` р.1257
+  - `openSongDrawer()` р.1275
+  - `openSubDrawer()` р.1280
+  - `backDrawer()` р.1286
+  - `closeDrawers()` р.1292
+  - `closeSidePanel()` р.1298
+  - `toggleSidePanel()` р.1304
+  - `openSidePanel()` р.1313
+  - `setSpeed()` р.1320
+  - `setSubtitleTrack()` р.1328
+  - `setAudioTrack()` р.1335
+  - `addExternalSubtitle()` р.1344
+  - `isSubtitleFile()` р.1356
+  - `handleDroppedFiles()` р.1363
+  - `pickSubtitleFile()` р.1378
+  - `changeHwdec()` р.1430
+  - `toggleFullscreen()` р.1441
+  - `enterMiniPlayer()` р.1482
+  - `exitMiniPlayer()` р.1515
+  - `returnToHome()` р.1536
+  - `openStatsOverlay()` р.1561
+  - `closeStatsOverlay()` р.1578
+  - `setVolumeDelta()` р.1591
+  - `toggleMute()` р.1607
+  - `mpv()` р.1622
+  - `mpvGet()` р.1633
+  - `showOsd()` р.1637
+  - `setKeyScheme()` р.1663
+  - `toggleAlwaysOnTop()` р.1670
+  - `takeScreenshot()` р.1682
+  - `dispose()` р.1725
 
 ### `lib/services/playlist_service.dart` (56 р.)
 Побудова плейлиста з файлу/теки.
@@ -959,9 +993,12 @@
   - `toJson()` р.45
   - `fromJson()` р.47
   - `fromApi()` р.58
+- **AniSkipGet** (р.72)
 - **AniSkip** (р.74)
   - `bucket()` р.110
   - `keyOf()` р.112
+  - `times()` р.116
+  - `candidates()` р.138
   - `save()` р.217
 
 ### `lib/services/skips/skip_align.dart` (318 р.)
@@ -1026,23 +1063,23 @@
 - **AudioProbe** (р.33)
   - `decode()` р.39
 
-### `lib/services/skips/skip_service.dart` (622 р.)
+### `lib/services/skips/skip_service.dart` (653 р.)
 `SkipService` (див. «Ключові правила»): `attach` / `detach` / `refresh` (пише план у журнал), `current`, `planFor` (`_plan` — план і рядок для журналу; почуті опенінґ і ендінґ замінюють базові), `shiftBy` / `openingAt` / `resetShift`, `progress(position, buffered)` (з `RemoteDriver.tick`), `onDownloaded` (початок і кінець); `SkipRequest`; запас `edgeIn` / `edgeOut` для почутого; аналіз звуку `_listen(start:, end:)` → `_listenStart` / `_listenEnd` (до `listenTries` = 2 сусідів: без пісні в першому — фінал без опенінґу — бере наступного): що ще слухати — `_parts` (початок — доки не почуто опенінґ і зсув не відомий; кінець — доки не почуто ендінґ і жодна база не має свого), коли — `_maybeListen` (початок через `listenDelay`, кінець за `endLead` = 480 с до кінця; на мобільному інтернеті — `_patient` — лише коли плеєр має `aheadForMobile` = 30 с наперед), мережа — `_canFetch` (Wi-Fi; мобільний — коли `mobileOn`, типово `StorageService.getListenOnMobile`); відбитки початку й кінця окремо (`_printFile(end:)`); сусід: збережений відбиток поруч → наступна / попередня серія через `DownloadManager` або `StreamResolver` на 480p.
 
-- **SkipRequest** (р.39)
-- **SkipService** (р.68)
-  - `attach()` р.157
-  - `detach()` р.193
-  - `progress()` р.202
-  - `refresh()` р.227
-  - `shiftBy()` р.238
-  - `openingAt()` р.250
-  - `resetShift()` р.260
-  - `planFor()` р.297
-  - `onDownloaded()` р.577
+- **SkipRequest** (р.40)
+- **SkipService** (р.69)
+  - `attach()` р.163
+  - `detach()` р.199
+  - `progress()` р.208
+  - `refresh()` р.233
+  - `shiftBy()` р.244
+  - `openingAt()` р.256
+  - `resetShift()` р.269
+  - `planFor()` р.326
+  - `onDownloaded()` р.608
 
-### `lib/services/songs/theme_songs.dart` (554 р.)
-Чиста логіка пісень: `SongKind`, `MusicApp` (Spotify / YouTube Music / Apple Music / YouTube), `ThemeSong` (назва, оригінальна назва, виконавці та їхні оригінальні імена `nativeArtists`, серії, посилання; `label`, `query`, `covers`, `span`, `copyWith` / `withLinks`, `toJson` / `fromJson`), `parseEpisodes`, `pickSong` (найвужчий діапазон; без серій — лише єдина), `musicAppOf` / `searchLink` / `musicAppName`; AnimeThemes GraphQL — `animeThemesGraphql`, `animeThemesQuery`, `songsOfAnimeThemes` (без тем із `group`), `linksOf`; MyAnimeList через Tenrai — `tenraiThemes`, `songOfMalLine`, `songsOfMal`; Hikka — `splitNative`, `songsOfHikka`; разом — `combineSongs`, `enrichSongs`; обкладинки — `SongArt`, `matchScore`, `artOfItunes`, `artOfDeezer`, `appleTrackId`, `appleCountry`, `coverOfItunesLookup`, `coverOfSpotify`.
+### `lib/services/songs/theme_songs.dart` (606 р.)
+Чиста логіка пісень: `SongKind`, `MusicApp` (Spotify / YouTube Music / Apple Music / YouTube), `ThemeSong` (назва, оригінальна назва, виконавці та їхні оригінальні імена `nativeArtists`, серії, посилання; `label`, `query`, `covers`, `span`, `copyWith` / `withLinks`, `toJson` / `fromJson`), `parseEpisodes`, `pickSong` (найвужчий діапазон; без серій — лише єдина), `musicAppOf` / `searchLink` / `musicAppName`; AnimeThemes GraphQL — `animeThemesGraphql`, `animeThemesQuery`, `songsOfAnimeThemes` (без тем із `group`), `linksOf`; MyAnimeList через Tenrai — `tenraiThemes`, `songOfMalLine`, `songsOfMal`; Hikka — `splitNative`, `songOfHikka` (одна пісня як є, з номером: плитки сторінки тайтлу), `enrichHikkaSong`, `songsOfHikka`, `hasCjk`; разом — `combineSongs`, `enrichSongs`; обкладинки — `SongArt`, `matchScore`, `artOfItunes`, `artOfDeezer`, `ytMusicSearch` / `ytMusicSearchBody` / `artOfYtMusic`, `appleTrackId`, `appleCountry`, `coverOfItunesLookup`, `coverOfSpotify`.
 
 - **SongKind** (р.11)
 - **MusicApp** (р.14)
@@ -1052,7 +1089,7 @@
   - `withLinks()` р.85
   - `toJson()` р.87
   - `fromJson()` р.98
-- `parseEpisodes()` (р.126)
+  - `toString()` р.122
 - `pickSong()` (р.144)
 - `musicAppOf()` (р.158)
 - `searchLink()` (р.168)
@@ -1060,35 +1097,43 @@
 - `animeThemesQuery()` (р.192)
 - `songsOfAnimeThemes()` (р.200)
 - `linksOf()` (р.272)
-- `tenraiThemes()` (р.307)
-- `songOfMalLine()` (р.316)
-- `songsOfMal()` (р.349)
-- `songsOfHikka()` (р.364)
-- `combineSongs()` (р.395)
-- `enrichSongs()` (р.405)
-- **SongArt** (р.452)
-  - `toJson()` р.457
-  - `fromJson()` р.458
-- `artOfItunes()` (р.487)
-- `artOfDeezer()` (р.506)
-- `appleTrackId()` (р.526)
-- `appleCountry()` (р.538)
-- `coverOfItunesLookup()` (р.544)
-- `coverOfSpotify()` (р.553)
+- `hasCjk()` (р.290)
+- `tenraiThemes()` (р.310)
+- `songOfMalLine()` (р.319)
+- `songsOfMal()` (р.352)
+- `songOfHikka()` (р.366)
+- `songsOfHikka()` (р.385)
+- `enrichHikkaSong()` (р.397)
+- `combineSongs()` (р.429)
+- `enrichSongs()` (р.439)
+- **SongArt** (р.486)
+  - `toJson()` р.491
+  - `fromJson()` р.492
+- `matchScore()` (р.516)
+- `artOfItunes()` (р.539)
+- `artOfDeezer()` (р.558)
+- `appleTrackId()` (р.578)
+- `appleCountry()` (р.590)
+- `coverOfItunesLookup()` (р.596)
+- `coverOfSpotify()` (р.605)
 
-### `lib/services/songs/song_service.dart` (333 р.)
-`SongService` (див. «Ключові правила»): `attach` / `detach`, `current` (`EpisodeSongs`), `songsOf(malId)` (AnimeThemes GraphQL, кеш `themes:<mal>`), `malSongsOf(malId)` (Tenrai, кеш `tenrai:<mal>`), `artOf`, `linksFor` (`SongLink`), диск — `save()`; тести підміняють `get` (GET або POST з `body`), `malId`, `ost` (пісні Hikka), `now`, `enabled`.
+### `lib/services/songs/song_service.dart` (382 р.)
+`SongService` (див. «Ключові правила»): `attach` / `detach`, `current` (`EpisodeSongs`), `songsOf(malId)` (AnimeThemes GraphQL, кеш `themes:<mal>`), `malSongsOf(malId)` (Tenrai, кеш `tenrai:<mal>`), `hikkaSong`, `artOf`, `linksFor` (`SongLink`), диск — `save()`; тести підміняють `get` (GET або POST з `body`), `malId`, `ost` (пісні Hikka), `now`, `enabled`.
 
-- **EpisodeSongs** (р.25)
-  - `of()` р.36
-  - `copyWith()` р.38
-- **SongLink** (р.43)
-- **SongService** (р.53)
-  - `attach()` р.97
-  - `detach()` р.143
-  - `linksFor()` р.149
-  - `artOf()` р.196
-  - `save()` р.312
+- **EpisodeSongs** (р.26)
+  - `of()` р.37
+  - `copyWith()` р.39
+- **SongLink** (р.44)
+- **SongGet** (р.52)
+- **SongService** (р.54)
+  - `attach()` р.103
+  - `detach()` р.149
+  - `linksFor()` р.155
+  - `songsOf()` р.172
+  - `malSongsOf()` р.191
+  - `hikkaSong()` р.203
+  - `artOf()` р.218
+  - `save()` р.361
 
 ### `lib/services/source_prefs.dart` (69 р.)
 Налаштування джерел (розділ `source_prefs`): `isEnabled` / `setEnabled(id)`, `mikaiKey`, `maxHeight` (0 — найвища; `heights`, `heightLabel`), `hoster` (бажаний плеєр); ChangeNotifier, `SourcePrefs.instance`.
@@ -1102,12 +1147,13 @@
   - `hoster()` р.66
   - `heightLabel()` р.68
 
-### `lib/services/source_registry.dart` (68 р.)
+### `lib/services/source_registry.dart` (75 р.)
 Реєстр джерел: `SourceRegistry.standard()` (Mikai, UFDub, UAKino зі спільним `SourceHttp`), `all`, `enabled`, `byId`, `mikai`; ключ Mikai підхоплюється з `SourcePrefs`. `SourceRegistry.instance`.
 
-- **SourceRegistry** (р.12)
-  - `byId()` р.55
-  - `isEnabled()` р.65
+- **SourceRegistry** (р.13)
+  - `dispose()` р.56
+  - `byId()` р.61
+  - `isEnabled()` р.71
 
 ### `lib/services/sources/anime_source.dart` (94 р.)
 Контракт джерела (`AnimeSource`: `id`, `name`, `lang`, `baseUrl`, `about`, `supportsLatest`, `nsfw`; `popular / latest / search / details / episodes / hosters / hosterVideos / videos`, `animeWebUrl`) і база для сайтів на HTML (`HttpAnimeSource`: `absoluteUrl`, `urlWithoutDomain`, `document`, `parseList`).
@@ -1286,8 +1332,8 @@ UFDub (ufdub.com, DLE): список / пошук POST-формою, сторі�
   - `episodes()` р.210
   - `videos()` р.221
 
-### `lib/services/storage_service.dart` (523 р.)
-Збереження налаштувань, історії, позицій відтворення, черги й плейлистів. Ключі Anime4K: `getAnime4kEnabled/Mode/Quality/SkipHeight` + `save…`; схема клавіш: `getKeyScheme/saveKeyScheme`; `getHwdec()` за замовчуванням бере `AppPlatform.defaultHwdec`. Файл стану: Windows — `%APPDATA%/MikiMiki`, Android — `files/MikiMiki` (правило «Назва застосунку»). Каталог Hikka: `getHikkaTitleLang/saveHikkaTitleLang` (мова назв: ua / en / ja), `getHikkaAllowAdult/saveHikkaAllowAdult` (18+, типово вимкнено). Розділи для даних джерел перегляду: `getSection(key)` / `saveSection(key, map)` (типи `SectionLoader` / `SectionSaver`); їх використовують `SourcePrefs` і `WatchStore`. `getPlayerOrientation` / `savePlayerOrientation` ('system' | 'landscape' | 'portrait'), `getDetailedLog` / `saveDetailedLog` (типово true). Перейменування: теки даних — `AppIdentity.dataDirName` (`_basePathFor`), на ПК при старті `AppIdentity.migrateLegacyData` переносить `MyPlayerFork` → `MikiMiki`. Банери: `getTmdbKey` / `saveTmdbKey` (ключ TheMovieDB; запасне значення — `--dart-define=TMDB_KEY`). Приховане: `getLocalLibrary` / `saveLocalLibrary` / `localLibraryListenable` (локальна медіатека). Кнопки перемотки на телефоні: `getMobileSeekButtons/saveMobileSeekButtons` (ключ `mobile_seek_buttons`, типово true; вимикач у Налаштування → Відтворення, `MobileControls.seekButtons`). Затримка звуку твору: `getAudioDelay/saveAudioDelay(key, ms)` (мапа `audio_delays`, нуль видаляє запис). `getHikkaListRows` / `saveHikkaListRows` — «Списки» рядками замість сітки.
+### `lib/services/storage_service.dart` (528 р.)
+Збереження налаштувань, історії, позицій відтворення, черги й плейлистів. Ключі Anime4K: `getAnime4kEnabled/Mode/Quality/SkipHeight` + `save…`; схема клавіш: `getKeyScheme/saveKeyScheme`; `getHwdec()` за замовчуванням бере `AppPlatform.defaultHwdec`. Файл стану: Windows — `%APPDATA%/MikiMiki`, Android — `files/MikiMiki` (правило «Назва застосунку»). Бічне меню: `getSidebarRail/saveSidebarRail` (згорнуте у вузьку смугу). Каталог Hikka: `getHikkaTitleLang/saveHikkaTitleLang` (мова назв: ua / en / ja), `getHikkaAllowAdult/saveHikkaAllowAdult` (18+, типово вимкнено). Розділи для даних джерел перегляду: `getSection(key)` / `saveSection(key, map)` (типи `SectionLoader` / `SectionSaver`); їх використовують `SourcePrefs` і `WatchStore`. `getPlayerOrientation` / `savePlayerOrientation` ('system' | 'landscape' | 'portrait'), `getDetailedLog` / `saveDetailedLog` (типово true). Перейменування: теки даних — `AppIdentity.dataDirName` (`_basePathFor`), на ПК при старті `AppIdentity.migrateLegacyData` переносить `MyPlayerFork` → `MikiMiki`. Банери: `getTmdbKey` / `saveTmdbKey` (ключ TheMovieDB; запасне значення — `--dart-define=TMDB_KEY`). Приховане: `getLocalLibrary` / `saveLocalLibrary` / `localLibraryListenable` (локальна медіатека). Кнопки перемотки на телефоні: `getMobileSeekButtons/saveMobileSeekButtons` (ключ `mobile_seek_buttons`, типово true; вимикач у Налаштування → Відтворення, `MobileControls.seekButtons`). Затримка звуку твору: `getAudioDelay/saveAudioDelay(key, ms)` (мапа `audio_delays`, нуль видаляє запис). `getHikkaListRows` / `saveHikkaListRows` — «Списки» рядками замість сітки.
 
 - **SectionLoader** (р.10)
 - **SectionSaver** (р.11)
@@ -1308,125 +1354,127 @@ UFDub (ufdub.com, DLE): список / пошук POST-формою, сторі�
   - `saveTmdbKey()` р.168
   - `getLocalLibrary()` р.172
   - `saveLocalLibrary()` р.173
-  - `getThemeMode()` р.185
-  - `saveThemeMode()` р.186
-  - `getAccentColorHex()` р.188
-  - `saveAccentColorHex()` р.189
-  - `getUiRadius()` р.191
-  - `saveUiRadius()` р.192
-  - `getPhoneUiScale()` р.196
-  - `savePhoneUiScale()` р.197
-  - `getAutoplayNext()` р.200
-  - `saveAutoplayNext()` р.201
-  - `getDefaultPlaybackSpeed()` р.203
-  - `saveDefaultPlaybackSpeed()` р.204
-  - `getSeekStep()` р.206
-  - `saveSeekStep()` р.207
-  - `getSeekButtons()` р.209
-  - `saveSeekButtons()` р.210
-  - `getMobileSeekButtons()` р.213
-  - `saveMobileSeekButtons()` р.214
-  - `getDoubleTapSeek()` р.216
-  - `saveDoubleTapSeek()` р.217
-  - `getHoldToSpeedEnabled()` р.219
-  - `saveHoldToSpeedEnabled()` р.220
-  - `getHoldToSpeedRate()` р.222
-  - `saveHoldToSpeedRate()` р.223
-  - `getAutoSkipChapters()` р.225
-  - `saveAutoSkipChapters()` р.226
-  - `getShowSkipButton()` р.229
-  - `saveShowSkipButton()` р.230
-  - `getListenForSkips()` р.233
-  - `saveListenForSkips()` р.234
-  - `getListenOnMobile()` р.238
-  - `saveListenOnMobile()` р.239
-  - `getShowThemeSongs()` р.242
-  - `saveShowThemeSongs()` р.243
-  - `getAnime4kEnabled()` р.246
-  - `saveAnime4kEnabled()` р.247
-  - `getAnime4kMode()` р.250
-  - `saveAnime4kMode()` р.251
-  - `getAnime4kQuality()` р.254
-  - `saveAnime4kQuality()` р.255
-  - `getAnime4kSkipHeight()` р.258
-  - `saveAnime4kSkipHeight()` р.259
-  - `getDeband()` р.262
-  - `saveDeband()` р.263
-  - `getAnime4kDedup()` р.266
-  - `saveAnime4kDedup()` р.267
-  - `getHikkaTitleLang()` р.271
-  - `saveHikkaTitleLang()` р.272
-  - `getHikkaShowSecondary()` р.275
-  - `saveHikkaShowSecondary()` р.276
-  - `getHikkaListRows()` р.278
-  - `saveHikkaListRows()` р.279
-  - `getHikkaSecondaryLang()` р.280
-  - `saveHikkaSecondaryLang()` р.281
-  - `getWatchTeamPriority()` р.284
-  - `saveWatchTeamPriority()` р.285
-  - `getPreferFullDub()` р.290
-  - `savePreferFullDub()` р.291
-  - `getWatchedPercent()` р.294
-  - `saveWatchedPercent()` р.295
-  - `getWatchedByEnding()` р.298
-  - `saveWatchedByEnding()` р.299
-  - `getKnownTeams()` р.302
-  - `clearKnownTeams()` р.304
-  - `rememberTeams()` р.305
-  - `getHikkaAllowAdult()` р.323
-  - `saveHikkaAllowAdult()` р.324
-  - `getKeyScheme()` р.328
-  - `saveKeyScheme()` р.329
-  - `getHwdec()` р.332
-  - `saveHwdec()` р.333
-  - `getVolume()` р.335
-  - `saveVolume()` р.336
-  - `getSpeed()` р.338
-  - `saveSpeed()` р.339
-  - `getPitchCorrection()` р.341
-  - `savePitchCorrection()` р.342
-  - `getPlayerOrientation()` р.345
-  - `savePlayerOrientation()` р.346
-  - `getDetailedLog()` р.349
-  - `saveDetailedLog()` р.350
-  - `getDefaultAudioLang()` р.352
-  - `saveDefaultAudioLang()` р.353
-  - `getAudioLangPriorities()` р.355
-  - `saveAudioLangPriorities()` р.363
-  - `getSubLangPriorities()` р.370
-  - `saveSubLangPriorities()` р.379
-  - `getDefaultSubLang()` р.385
-  - `saveDefaultSubLang()` р.386
-  - `getSubFont()` р.388
-  - `saveSubFont()` р.389
-  - `getSubFontSize()` р.391
-  - `saveSubFontSize()` р.392
-  - `getSubTextColor()` р.394
-  - `saveSubTextColor()` р.395
-  - `getSubBorderSize()` р.397
-  - `saveSubBorderSize()` р.398
-  - `getSubBorderColor()` р.400
-  - `saveSubBorderColor()` р.401
-  - `getSubShadowOffset()` р.403
-  - `saveSubShadowOffset()` р.404
-  - `getSubMarginY()` р.406
-  - `saveSubMarginY()` р.407
-  - `getSubBgOpacity()` р.409
-  - `saveSubBgOpacity()` р.410
-  - `getSubAssMode()` р.412
-  - `saveSubAssMode()` р.413
-  - `getCustomFonts()` р.415
-  - `addCustomFont()` р.416
-  - `getRecentFiles()` р.425
-  - `addRecentFile()` р.426
-  - `clearRecentFiles()` р.435
-  - `getLastQueue()` р.453
-  - `saveLastQueue()` р.462
-  - `clearLastQueue()` р.469
-  - `getPlaylists()` р.476
-  - `createPlaylist()` р.499
-  - `updatePlaylist()` р.508
-  - `deletePlaylist()` р.519
+  - `getSidebarRail()` р.186
+  - `saveSidebarRail()` р.187
+  - `getThemeMode()` р.190
+  - `saveThemeMode()` р.191
+  - `getAccentColorHex()` р.193
+  - `saveAccentColorHex()` р.194
+  - `getUiRadius()` р.196
+  - `saveUiRadius()` р.197
+  - `getPhoneUiScale()` р.201
+  - `savePhoneUiScale()` р.202
+  - `getAutoplayNext()` р.205
+  - `saveAutoplayNext()` р.206
+  - `getDefaultPlaybackSpeed()` р.208
+  - `saveDefaultPlaybackSpeed()` р.209
+  - `getSeekStep()` р.211
+  - `saveSeekStep()` р.212
+  - `getSeekButtons()` р.214
+  - `saveSeekButtons()` р.215
+  - `getMobileSeekButtons()` р.218
+  - `saveMobileSeekButtons()` р.219
+  - `getDoubleTapSeek()` р.221
+  - `saveDoubleTapSeek()` р.222
+  - `getHoldToSpeedEnabled()` р.224
+  - `saveHoldToSpeedEnabled()` р.225
+  - `getHoldToSpeedRate()` р.227
+  - `saveHoldToSpeedRate()` р.228
+  - `getAutoSkipChapters()` р.230
+  - `saveAutoSkipChapters()` р.231
+  - `getShowSkipButton()` р.234
+  - `saveShowSkipButton()` р.235
+  - `getListenForSkips()` р.238
+  - `saveListenForSkips()` р.239
+  - `getListenOnMobile()` р.243
+  - `saveListenOnMobile()` р.244
+  - `getShowThemeSongs()` р.247
+  - `saveShowThemeSongs()` р.248
+  - `getAnime4kEnabled()` р.251
+  - `saveAnime4kEnabled()` р.252
+  - `getAnime4kMode()` р.255
+  - `saveAnime4kMode()` р.256
+  - `getAnime4kQuality()` р.259
+  - `saveAnime4kQuality()` р.260
+  - `getAnime4kSkipHeight()` р.263
+  - `saveAnime4kSkipHeight()` р.264
+  - `getDeband()` р.267
+  - `saveDeband()` р.268
+  - `getAnime4kDedup()` р.271
+  - `saveAnime4kDedup()` р.272
+  - `getHikkaTitleLang()` р.276
+  - `saveHikkaTitleLang()` р.277
+  - `getHikkaShowSecondary()` р.280
+  - `saveHikkaShowSecondary()` р.281
+  - `getHikkaListRows()` р.283
+  - `saveHikkaListRows()` р.284
+  - `getHikkaSecondaryLang()` р.285
+  - `saveHikkaSecondaryLang()` р.286
+  - `getWatchTeamPriority()` р.289
+  - `saveWatchTeamPriority()` р.290
+  - `getPreferFullDub()` р.295
+  - `savePreferFullDub()` р.296
+  - `getWatchedPercent()` р.299
+  - `saveWatchedPercent()` р.300
+  - `getWatchedByEnding()` р.303
+  - `saveWatchedByEnding()` р.304
+  - `getKnownTeams()` р.307
+  - `clearKnownTeams()` р.309
+  - `rememberTeams()` р.310
+  - `getHikkaAllowAdult()` р.328
+  - `saveHikkaAllowAdult()` р.329
+  - `getKeyScheme()` р.333
+  - `saveKeyScheme()` р.334
+  - `getHwdec()` р.337
+  - `saveHwdec()` р.338
+  - `getVolume()` р.340
+  - `saveVolume()` р.341
+  - `getSpeed()` р.343
+  - `saveSpeed()` р.344
+  - `getPitchCorrection()` р.346
+  - `savePitchCorrection()` р.347
+  - `getPlayerOrientation()` р.350
+  - `savePlayerOrientation()` р.351
+  - `getDetailedLog()` р.354
+  - `saveDetailedLog()` р.355
+  - `getDefaultAudioLang()` р.357
+  - `saveDefaultAudioLang()` р.358
+  - `getAudioLangPriorities()` р.360
+  - `saveAudioLangPriorities()` р.368
+  - `getSubLangPriorities()` р.375
+  - `saveSubLangPriorities()` р.384
+  - `getDefaultSubLang()` р.390
+  - `saveDefaultSubLang()` р.391
+  - `getSubFont()` р.393
+  - `saveSubFont()` р.394
+  - `getSubFontSize()` р.396
+  - `saveSubFontSize()` р.397
+  - `getSubTextColor()` р.399
+  - `saveSubTextColor()` р.400
+  - `getSubBorderSize()` р.402
+  - `saveSubBorderSize()` р.403
+  - `getSubBorderColor()` р.405
+  - `saveSubBorderColor()` р.406
+  - `getSubShadowOffset()` р.408
+  - `saveSubShadowOffset()` р.409
+  - `getSubMarginY()` р.411
+  - `saveSubMarginY()` р.412
+  - `getSubBgOpacity()` р.414
+  - `saveSubBgOpacity()` р.415
+  - `getSubAssMode()` р.417
+  - `saveSubAssMode()` р.418
+  - `getCustomFonts()` р.420
+  - `addCustomFont()` р.421
+  - `getRecentFiles()` р.430
+  - `addRecentFile()` р.431
+  - `clearRecentFiles()` р.440
+  - `getLastQueue()` р.458
+  - `saveLastQueue()` р.467
+  - `clearLastQueue()` р.474
+  - `getPlaylists()` р.481
+  - `createPlaylist()` р.504
+  - `updatePlaylist()` р.513
+  - `deletePlaylist()` р.524
 
 ### `lib/services/stream_resolver.dart` (86 р.)
 Відео для серії в момент відтворення: `StreamResolver({maxHeight, preferredHoster}).resolve(source, episode, {hoster, height})` → `ResolvedStream` (відео, усі якості, обраний плеєр, усі плеєри); плеєри перебираються за порядком, перший робочий виграє, помилка зведена (один плеєр — його власна).
@@ -1563,25 +1611,26 @@ uiTheme (синглтон): палітри light/dark, акцент (adaptAccent
   - `indexOfKey()` р.432
   - `displayTitle()` р.435
 
-### `lib/services/watch_service.dart` (361 р.)
+### `lib/services/watch_service.dart` (365 р.)
 `WatchService.start(HikkaAnime, {searchOthers})` → `WatchLoad` (див. правило «Потік Дивитись»); `searchOffer(source, anime)` (збережене зіставлення → пошук за назвами → `bestAnimeMatch`), `offerFor`, `groupEpisodes`, `titlesOf` / `queriesOf`, `infoOf` (дані Hikka для звірки), `keyOf`. `WatchLoad.defaultGroup(store)` — варіант за кнопкою «Дивитись» (`pickGroup`).
 
-- **MissingNext** (р.23)
-- **WatchLoad** (р.36)
-  - `addOfferForTest()` р.68
-  - `checkOf()` р.70
-  - `defaultGroup()` р.79
-  - `missingNext()` р.118
-- **WatchService** (р.177)
-  - `keyOf()` р.187
-  - `infoOf()` р.189
-  - `titlesOf()` р.196
-  - `queriesOf()` р.207
-  - `start()` р.217
-  - `downloadedOffer()` р.253
-  - `searchOffer()` р.292
-  - `offerFor()` р.322
-  - `groupEpisodes()` р.328
+- **MissingNext** (р.24)
+- **WatchLoad** (р.37)
+  - `addOfferForTest()` р.69
+  - `checkOf()` р.71
+  - `defaultGroup()` р.80
+  - `missingNext()` р.119
+  - `dispose()` р.132
+- **WatchService** (р.178)
+  - `keyOf()` р.188
+  - `infoOf()` р.190
+  - `titlesOf()` р.197
+  - `queriesOf()` р.208
+  - `start()` р.218
+  - `downloadedOffer()` р.257
+  - `searchOffer()` р.296
+  - `offerFor()` р.326
+  - `groupEpisodes()` р.332
 
 ### `lib/services/watch_store.dart` (209 р.)
 Що переглянуто й де зупинилися (розділ `watch_store`): `watched` / `isWatched` / `setWatched` / `markUpTo(animeKey, order, upTo)`, `last` / `setLast` (до 400 тайтлів), `recentTitles`, `preferredGroup` / `setPreferredGroup`, зіставлення Hikka ↔ сайт `link` / `setLink`; ChangeNotifier, інʼєкція `load` / `save` для тестів. `favoriteChoices` / `setFavoriteChoice(key)` — озвучки й субтитри (`choiceKeyOf`), які людина свідомо обирала в плеєрі: до 8, найновіші першими.
@@ -1855,19 +1904,19 @@ AppMediaThumbnail(uri,…) — віджет прев'ю через ThumbnailServ
 - `searchSettings()` (р.111)
 - `settingsResultsLabel()` (р.134)
 
-### `lib/widgets/app_settings_dialog.dart` (2359 р.)
+### `lib/widgets/app_settings_dialog.dart` (2369 р.)
 Діалог налаштувань. Вкладки (`_tabs`): Вигляд, Субтитри, Каталог, Відтворення, Відео & GPU, Anime4K, Звук, Гарячі клавіші (лише ПК), Розробник, Про програму; чернетка з «Скасувати» / «Скинути» / «Застосувати». «Розробник»: секція «Журнал і діагностика» (`_setDetailedLog`, `_saveLogToFile` → `LogExport.save`, `_clearLogs`, `_buildLogStatusLine`); «Відтворення»: «Орієнтація плеєра» лише на телефоні (`_playerOrientation`, у знімку змін). `tabDeveloper` (5) / `tabAbout` (6) / `tabCatalog` (9) — відкрити відразу на потрібній вкладці; «Розробник» → «Приховані можливості» (перемикач «Локальна медіатека») і «Банери на головній» (ключ TheMovieDB, `_tmdbKey`); «Про програму» бере назву, версію й збірку з `AppIdentity` / `AppDiagnostics.build` і називає джерела (Hikka, AniList, TheMovieDB).
 
-- **AppSettingsDialog** (р.41)
-  - `show()` р.65
-  - `createState()` р.78
-- **_AppSettingsDialogState** (р.81)
-  - `initState()` р.200
-  - `dispose()` р.208
-  - `build()` р.781
+- **AppSettingsDialog** (р.42)
+  - `show()` р.66
+  - `createState()` р.79
+- **_AppSettingsDialogState** (р.82)
+  - `initState()` р.201
+  - `dispose()` р.209
+  - `build()` р.782
 
-### `lib/widgets/app_ui_kit.dart` (2963 р.)
-UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/subtitle_sample_bg.jpg` під зразками субтитрів у `AppSettingsDialog` і `SubtitleSettingsDialog`, `BoxFit.cover`, `Alignment(0, 0.3)`; малює `tools/gen_subtitle_sample_bg.py`; тести з golden-знімками налаштувань декодують картинки наперед, `precacheImage` у `runAsync`), AppPressable (підсвітка при натисканні поверх будь-якого фону), AppOverlayButton, AppPanelSurface/Header (у стилі шторок застосунку: колір сторінки, тонка лінія; заголовок жирний з лінійними «Назад» / «Закрити», 48 dp на телефоні), AppSelectableSurface, AppSelectableTile (з необов'язковими subtitle/trailing), AppSecondaryButton, AppEmptyState, AppModalShell, AppSidebar, AppNavItem, AppPaneHeader, AppSectionHeader (`titleSize`), AppAccentButton (`compact` — головна кнопка сторінки тайтла: 44, радіус 14, текст `onAccent(accent)`; `leading` — свій малюнок замість іконки), AppCard, AppStatTile, AppKeyCap / AppKeyCombo (кнопки клавіатури), AppSearchField, AppScrollEdgeFade, AppScrollbar + базові віджети. Нові UI будувати з цього. На телефоні сегменти `AppSegmentedBar` ≥ 48 dp, `AppOverlayButton` має `onLongPress`. `AppSearchField(icon:)` — з іншою іконкою й підказкою це звичайне однорядкове поле (ключ API). `AppSectionHeader(calm:)` — підпис нового дизайну (12,5, сірий). Випадні списки `AppDropdown` / `AppSearchDropdown` — спільна темна плитка (`appMenuTileDecoration`, `appMenuText`: вибране жирним із жовтою галочкою праворуч).
+### `lib/widgets/app_ui_kit.dart` (3061 р.)
+UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/subtitle_sample_bg.jpg` під зразками субтитрів у `AppSettingsDialog` і `SubtitleSettingsDialog`, `BoxFit.cover`, `Alignment(0, 0.3)`; малює `tools/gen_subtitle_sample_bg.py`; тести з golden-знімками налаштувань декодують картинки наперед, `precacheImage` у `runAsync`), AppPressable (підсвітка при натисканні поверх будь-якого фону), AppOverlayButton, AppPanelSurface/Header (у стилі шторок застосунку: колір сторінки, тонка лінія; заголовок жирний з лінійними «Назад» / «Закрити», 48 dp на телефоні), AppSelectableSurface, AppSelectableTile (з необов'язковими subtitle/trailing), AppSecondaryButton, AppEmptyState, AppModalShell, AppSidebar, AppNavItem, AppPaneHeader, AppSectionHeader (`titleSize`), AppAccentButton (`compact` — головна кнопка сторінки тайтла: 44, радіус 14, текст `onAccent(accent)`; `leading` — свій малюнок замість іконки), AppCard, AppStatTile, AppKeyCap / AppKeyCombo (кнопки клавіатури), AppSearchField, AppScrollEdgeFade, AppScrollbar + базові віджети. Нові UI будувати з цього. `AppSidebar(rail:)` — вузька смуга (`AppSidebar.railWidth` 84 dp, заголовок і пункти по центру); вміст — `CustomScrollView`: підвал унизу, доки є місце, а на низькому екрані (телефон в альбомній) усе гортається разом. `AppNavItem(rail:, dot:, leading:, subtitle:, fitLabel:)` — у смузі іконка з підписом під нею (довгий підпис трохи зменшується, `FittedBox`; `fitLabel: false` — обрізається трикрапкою, для імені); `leading` — картинка замість іконки (аватар); `subtitle` — другий сірий рядок у повному меню (висота 50); `dot` — акцентна крапка на іконці (`nav-item-dot`); `trailing` — лише в повному меню. `AppSidebar(headerPadding:)` — свої відступи заголовка (заголовок із плиток вирівнюється з пунктами). На телефоні сегменти `AppSegmentedBar` ≥ 48 dp, `AppOverlayButton` має `onLongPress`. `AppSearchField(icon:)` — з іншою іконкою й підказкою це звичайне однорядкове поле (ключ API). `AppSectionHeader(calm:)` — підпис нового дизайну (12,5, сірий). Випадні списки `AppDropdown` / `AppSearchDropdown` — спільна темна плитка (`appMenuTileDecoration`, `appMenuText`: вибране жирним із жовтою галочкою праворуч).
 
 - **EdgeToEdgeSliderTrackShape** (р.24)
   - `getPreferredRect()` р.26
@@ -1927,61 +1976,61 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - **AppModalShell** (р.1841)
   - `build()` р.1858
 - **AppSidebar** (р.1885)
-  - `build()` р.1902
-- **AppNavGroupLabel** (р.1925)
-  - `build()` р.1932
-- **AppNavItem** (р.1949)
-  - `build()` р.1968
-- **AppPaneHeader** (р.2035)
-  - `build()` р.2050
-- **AppSectionHeader** (р.2117)
-  - `build()` р.2140
-- `onAccent()` (р.2174)
-- **AppAccentButton** (р.2177)
-  - `build()` р.2208
-- **AppCard** (р.2267)
-  - `build()` р.2286
-- **AppStatTile** (р.2313)
-  - `build()` р.2332
-- **AppKeyCap** (р.2389)
-  - `build()` р.2397
-- **AppKeyCombo** (р.2430)
-  - `build()` р.2438
-- **AppSearchField** (р.2454)
-  - `createState()` р.2473
-- **_AppSearchFieldState** (р.2476)
-  - `initState()` р.2481
-  - `didUpdateWidget()` р.2488
-  - `dispose()` р.2505
-  - `build()` р.2513
-- **AppScrollEdgeFade** (р.2575)
-  - `build()` р.2583
-- **AppScrollbar** (р.2616)
-  - `build()` р.2624
-- **AppScrollBehavior** (р.2628)
-  - `buildOverscrollIndicator()` р.2639
-- **AppHeaderInset** (р.2648)
-  - `of()` р.2657
-  - `maybeOf()` р.2660
-  - `updateShouldNotify()` р.2663
-- **AppPullToRefresh** (р.2666)
-  - `createState()` р.2673
-- **_AppPullToRefreshState** (р.2678)
-  - `initState()` р.2695
-  - `dispose()` р.2701
-  - `build()` р.2759
-- **_LockPhysics** (р.2832)
-  - `applyTo()` р.2840
-  - `applyPhysicsToUserOffset()` р.2846
-  - `createBallisticSimulation()` р.2854
-- **_TopEdgeToRefreshBehavior** (р.2861)
-  - `buildScrollbar()` р.2871
-  - `getScrollPhysics()` р.2874
-  - `buildOverscrollIndicator()` р.2880
-- **AppPressable** (р.2900)
-  - `createState()` р.2908
-- **_AppPressableState** (р.2911)
-  - `build()` р.2926
+  - `build()` р.1914
+- **AppNavGroupLabel** (р.1948)
+  - `build()` р.1955
+- **AppNavItem** (р.1972)
+  - `build()` р.2039
+- **AppPaneHeader** (р.2133)
+  - `build()` р.2148
+- **AppSectionHeader** (р.2215)
+  - `build()` р.2238
+- `onAccent()` (р.2272)
+- **AppAccentButton** (р.2275)
+  - `build()` р.2306
+- **AppCard** (р.2365)
+  - `build()` р.2384
+- **AppStatTile** (р.2411)
+  - `build()` р.2430
+- **AppKeyCap** (р.2487)
+  - `build()` р.2495
+- **AppKeyCombo** (р.2528)
+  - `build()` р.2536
+- **AppSearchField** (р.2552)
+  - `createState()` р.2571
+- **_AppSearchFieldState** (р.2574)
+  - `initState()` р.2579
+  - `didUpdateWidget()` р.2586
+  - `dispose()` р.2603
+  - `build()` р.2611
+- **AppScrollEdgeFade** (р.2673)
+  - `build()` р.2681
+- **AppScrollbar** (р.2714)
+  - `build()` р.2722
+- **AppScrollBehavior** (р.2726)
+  - `buildOverscrollIndicator()` р.2737
+- **AppHeaderInset** (р.2746)
+  - `of()` р.2755
+  - `maybeOf()` р.2758
+  - `updateShouldNotify()` р.2761
+- **AppPullToRefresh** (р.2764)
+  - `createState()` р.2771
+- **_AppPullToRefreshState** (р.2776)
+  - `initState()` р.2793
+  - `dispose()` р.2799
+  - `build()` р.2857
+- **_LockPhysics** (р.2930)
+  - `applyTo()` р.2938
+  - `applyPhysicsToUserOffset()` р.2944
+  - `createBallisticSimulation()` р.2952
+- **_TopEdgeToRefreshBehavior** (р.2959)
+  - `buildScrollbar()` р.2969
+  - `getScrollPhysics()` р.2972
+  - `buildOverscrollIndicator()` р.2978
+- **AppPressable** (р.2998)
+  - `createState()` р.3006
+- **_AppPressableState** (р.3009)
+  - `build()` р.3024
 
 ### `lib/widgets/bottom_dock.dart` (330 р.)
 Нижня панель плеєра на ПК (концепт П5): `AppSeekBar` на всю ширину, під ним ліворуч пауза (`dock-play`), попередня, наступна (з налаштуванням «Кнопки перемотки» ще ±N с), гучність (`AppVolumeControl`), «8:12 / 24:00» (`dock-time`, коробка за довжиною тривалості) і «· Частина А» (`dock-chapter`, клік — розділи; на вузькому вікні прихована); праворуч Anime4K (крапка — увімкнено; клік — меню, права кнопка — перемкнути), субтитри (крапка — увімкнено), звук, «1×» (`PlayerPill(plain)`, жовта, коли меню відкрите або швидкість не 1×; права кнопка — наступна швидкість), «Серії» (`dock-episodes`, вузьке вікно — лише значок), міні-плеєр, повний екран. Ключі `anime4kKey` / `subsKey` / `audioKey` / `speedKey` / `volumeKey` — прив’язка меню до кнопок. Дуже вузьке вікно — ряд стискається цілим (`FittedBox`). `live` (false — панель прихована: час, прогрес і розділ не стежать за відтворенням); `volume` — `ValueListenable<VolumeState>`. Параметри `onPrevious` / `onNext` (типово — `player.previous/next`; для серій із сайту їх задає `PlayerStateController.playPrevious/playNext`).
@@ -2052,19 +2101,28 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - **HikkaAnimeCharactersPage** (р.15)
 - **_HikkaAnimeCharactersPageState** (р.26)
 
-### `lib/widgets/hikka/hikka_anime_page.dart` (839 р.)
-Сторінка аніме: шапка зі списку одразу, повні дані з API; постер, назви, статус, жанри (→ каталог із жанром), оцінки MAL / Hikka, згортуваний опис, таблиця інформації, полиці персонажів / франшизи / рекомендацій, автори, посилання (дивитись — першими), відео, музика; заглушка 18+. `_wideLayout` (ширина ≥ `hikkaWideBreakpoint`) вирішує розкладку для шапки й секцій. ПК / телефон боком: постер з «Інформацією» ліворуч, праворуч назва, `_scores`, «Дивитись», жанри, опис. Телефон (`_phoneTop`, за дизайном; уся сторінка в `SettingsFont`): `HikkaTitleBackdrop(whole: true)` — банер увесь на всю ширину екрана, постер (ширина — `phonePosterShare` 0.34 ширини екрана, від 128 до 200 ×scale, 128:180, радіус 16) стоїть на його нижньому краї (верх = max(«рядок стану + 24», низ банера − 55 % постера)), продовження банера тане до низу постера; пропорції банера (`_bannerAspect`, `memo['bannerAspect']` — повернення на сторінку не рухає шапку) приходять після декодування, і шапка доїжджає до них (`AnimatedPositioned` / `AnimatedPadding`); без банера постер з «рядок стану + 24», назва 21, друга назва 13, `_phoneGenres` (плашки 32), кнопка, `_phoneSynopsis` (15 / 13, `HikkaMarkdownView(maxLines: 4)`, дотик — `memo['synopsis']`), «Персонажі» (`HikkaCharacterCard(plain)` 84×118, `calm`), `_phoneInfo` («Інформація» з оцінками MAL / Hikka — `_info(scores: true)`), далі полиці із заголовком 15 (`_headSize`). Закладка списку `_bookmark` → `HikkaMyListBar` на куті банера (`floatingButtonInset/Top` — на одній висоті з «Назад» хабу).
+### `lib/widgets/hikka/hikka_anime_page.dart` (1029 р.)
+Сторінка аніме: шапка зі списку одразу, повні дані з API; постер, назви, статус, жанри (→ каталог із жанром), оцінки MAL / Hikka, згортуваний опис, таблиця інформації, полиці персонажів / франшизи / рекомендацій, автори, посилання (дивитись — першими), відео, музика (полиця під `HikkaLazy`; плитка `_OstCard` — обкладинка пісні з `SongService.artOf`, поки її немає — нота; дотик → `HikkaSongDialog`: обкладинка, назва, оригінальна назва, виконавець і рядки `AppLineRow` зі значком `MusicAppBadge` — Spotify / YouTube Music / Apple Music / YouTube, праворуч «пісня», «кліп» чи «пошук»); заглушка 18+. `_wideLayout` (ширина ≥ `hikkaWideBreakpoint`) вирішує розкладку для шапки й секцій. ПК / телефон боком: постер з «Інформацією» ліворуч, праворуч назва, `_scores`, «Дивитись», жанри, опис. Телефон (`_phoneTop`, за дизайном; уся сторінка в `SettingsFont`): `HikkaTitleBackdrop(whole: true)` — банер увесь на всю ширину екрана, постер (ширина — `phonePosterShare` 0.34 ширини екрана, від 128 до 200 ×scale, 128:180, радіус 16) стоїть на його нижньому краї (верх = max(«рядок стану + 24», низ банера − 55 % постера)), продовження банера тане до низу постера; пропорції банера (`_bannerAspect`, `memo['bannerAspect']` — повернення на сторінку не рухає шапку) приходять після декодування, і шапка доїжджає до них (`AnimatedPositioned` / `AnimatedPadding`); без банера постер з «рядок стану + 24», назва 21, друга назва 13, `_phoneGenres` (плашки 32), кнопка, `_phoneSynopsis` (15 / 13, `HikkaMarkdownView(maxLines: 4)`, дотик — `memo['synopsis']`), «Персонажі» (`HikkaCharacterCard(plain)` 84×118, `calm`), `_phoneInfo` («Інформація» з оцінками MAL / Hikka — `_info(scores: true)`), далі полиці із заголовком 15 (`_headSize`). Закладка списку `_bookmark` → `HikkaMyListBar` на куті банера (`floatingButtonInset/Top` — на одній висоті з «Назад» хабу).
 
-- **HikkaAnimePage** (р.29)
-  - `createState()` р.37
-- **_HikkaAnimePageState** (р.40)
-  - `initState()` р.52
-  - `dispose()` р.64
-  - `build()` р.743
-- **HikkaLinksDialog** (р.777)
-  - `build()` р.784
-- **_OstCard** (р.807)
-  - `build()` р.814
+- **HikkaAnimePage** (р.36)
+  - `createState()` р.44
+- **_HikkaAnimePageState** (р.47)
+  - `initState()` р.59
+  - `dispose()` р.71
+  - `build()` р.777
+- **HikkaLinksDialog** (р.811)
+  - `build()` р.818
+- **_OstCard** (р.842)
+  - `createState()` р.854
+- **_OstCardState** (р.857)
+  - `initState()` р.863
+  - `didUpdateWidget()` р.869
+  - `build()` р.902
+- **HikkaSongDialog** (р.942)
+  - `createState()` р.956
+- **_HikkaSongDialogState** (р.959)
+  - `initState()` р.963
+  - `build()` р.974
 
 ### `lib/widgets/hikka/hikka_article_page.dart` (253 р.)
 `HikkaArticlePage(scale, route, pad)` — стаття: «категорія · дата» сірим, назва 22, `HikkaAuthorLine` з лічильниками праворуч, тайтл статті тихою карткою `_AnimeLink` (`article-anime`, коли є `HikkaArticle.content`), текст — лінивий список шматків `HikkaSlateView.pieces` у `HikkaPageFrame.itemBuilder` (довга стаття не будує всіх абзаців і картинок одразу), останнім — теги плашками; шапка зʼявляється одразу з `route.seed`, повний текст вантажиться окремо (`HikkaApi.article`).
@@ -2193,7 +2251,7 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - **HikkaCollectionsPage** (р.15)
 - **_HikkaCollectionsPageState** (р.26)
 
-### `lib/widgets/hikka/hikka_common.dart` (1496 р.)
+### `lib/widgets/hikka/hikka_common.dart` (1571 р.)
 Спільні будівельні блоки каталогу: `HikkaLayout` (розміри, `compact`, `maxContent(scale)` — ширина колонки сторінки, `columnSide(width, scale, pad)` — бічне поле, що ставить вміст на всю ширину в цю колонку), круглі кнопки над банером сторінки тайтла (`floatingButtonSize` 40×scale на телефоні, `floatingButtonHit` ≥ 48, `floatingButtonInset`, `floatingButtonTop` — 8 під рядком стану), `HikkaPoster`, `HikkaAvatar(url, size, scale)` (кругле фото людини чи автора; без фото — сіре коло з силуетом), `HikkaAsync` (завантаження → вміст / помилка з «Повторити»), `HikkaLoading`, `HikkaErrorView`, `HikkaChip`, `HikkaPill`, `HikkaLinkButton` (`calm` — сірий і низький), `HikkaIconButton`, `HikkaLineButton` (кругла кнопка з лінійною іконкою для заголовків вкладок; `dot` — жовта крапка, `dotKey`), `HikkaBackBar` (смуга відкритої сторінки: лінійна «Назад», назва 17 на телефоні, дії праворуч — `HikkaLineButton`), `HikkaPagedGrid` (сітка з підвантаженням у колонці сторінки: бічне поле `columnSide` з `LayoutBuilder` над прокруткою, `header` отримує лише поле навколо колонки; картки, вже зроблені `itemBuilder` цього віджета, повертаються як є, а сліви — поки ті самі елементи й розміри: нова сторінка чи індикатор унизу не перебудовують видимі картки; `header`, `empty` — свій порожній стан, `subtitle: false` — картки лише з назвою, `sectionOf` — сірі підписи груп «Головні · 3»), `HikkaToggleRow`, `HikkaInfoTable` (рядки «іконка, назва — значення» з групами; значення, що не вміщується поруч на одному рядку — вимір `TextPainter` з `MediaQuery.textScalerOf` у `LayoutBuilder`, — стає під назвою праворуч і переноситься лише між словами; логотипи студій лишаються в рядку назви, поки там є місце, інакше — окремим рядком; тест `test/hikka_info_table_test.dart`, з PREVIEW=1 — знімки `test/preview/info_table_*.png`), `HikkaSearchPill` (кнопка-пошук 44, лінійна лупа, сіра підказка), `HikkaSearchField` (справжнє поле в тій самій плашці; лупа жовтіє під час набору, хрестик очищає; `onTap`), `HikkaSearchBar` (поле + кнопка праворуч), `hikkaStyle(...)`, `hikkaCardTextHeight` (назва 13 у два рядки + сірий рядок 12).
 
 - **HikkaLayout** (р.21)
@@ -2207,64 +2265,68 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - `floatingButtonInset()` (р.56)
 - `floatingButtonTop()` (р.60)
 - `hikkaStyle()` (р.64)
-- **HikkaPoster** (р.76)
-  - `build()` р.111
-- **HikkaAvatar** (р.175)
-  - `build()` р.183
-- **HikkaAsync** (р.200)
-  - `createState()` р.231
-- **_HikkaAsyncState** (р.234)
-  - `initState()` р.240
-  - `didUpdateWidget()` р.247
-  - `build()` р.270
-- **HikkaLoading** (р.286)
-  - `build()` р.293
-- **HikkaErrorView** (р.309)
-  - `messageOf()` р.317
-  - `build()` р.321
-- **HikkaChip** (р.354)
-  - `build()` р.379
-- **HikkaPill** (р.441)
-  - `build()` р.452
-- **HikkaLinkButton** (р.469)
-  - `build()` р.483
-- **HikkaIconButton** (р.527)
-  - `build()` р.544
-- **HikkaLineButton** (р.577)
-  - `build()` р.600
-- **HikkaBackBar** (р.648)
-  - `build()` р.665
-- **HikkaGridDelegate** (р.707)
-  - `getLayout()` р.725
-  - `shouldRelayout()` р.741
-- `hikkaCardTextHeight()` (р.749)
-- **HikkaCardSkeleton** (р.757)
-  - `build()` р.764
-- `hikkaSkeletonBar()` (р.789)
-- **HikkaListSkeleton** (р.795)
-  - `build()` р.804
-- **HikkaPagedGrid** (р.864)
-  - `createState()` р.909
-- **_HikkaPagedGridState** (р.912)
-  - `initState()` р.935
-  - `didUpdateWidget()` р.942
-  - `dispose()` р.955
-  - `build()` р.1036
-- **HikkaToggleRow** (р.1113)
-  - `build()` р.1130
-- **HikkaInfoTable** (р.1182)
-  - `build()` р.1198
-- **HikkaSearchPill** (р.1307)
-  - `build()` р.1316
-- **HikkaSearchField** (р.1355)
-  - `createState()` р.1368
-- **_HikkaSearchFieldState** (р.1371)
-  - `initState()` р.1376
-  - `didUpdateWidget()` р.1383
-  - `dispose()` р.1396
-  - `build()` р.1408
-- **HikkaSearchBar** (р.1464)
+- `originalName()` (р.76)
+- `nameSign()` (р.85)
+- **HikkaNameGlyph** (р.89)
+  - `build()` р.98
+- **HikkaPoster** (р.140)
+  - `build()` р.179
+- **HikkaAvatar** (р.245)
+  - `build()` р.256
+- **HikkaAsync** (р.275)
+  - `createState()` р.306
+- **_HikkaAsyncState** (р.309)
+  - `initState()` р.315
+  - `didUpdateWidget()` р.322
+  - `build()` р.345
+- **HikkaLoading** (р.361)
+  - `build()` р.368
+- **HikkaErrorView** (р.384)
+  - `messageOf()` р.392
+  - `build()` р.396
+- **HikkaChip** (р.429)
+  - `build()` р.454
+- **HikkaPill** (р.516)
+  - `build()` р.527
+- **HikkaLinkButton** (р.544)
+  - `build()` р.558
+- **HikkaIconButton** (р.602)
+  - `build()` р.619
+- **HikkaLineButton** (р.652)
+  - `build()` р.675
+- **HikkaBackBar** (р.723)
+  - `build()` р.740
+- **HikkaGridDelegate** (р.782)
+  - `getLayout()` р.800
+  - `shouldRelayout()` р.816
+- `hikkaCardTextHeight()` (р.824)
+- **HikkaCardSkeleton** (р.832)
+  - `build()` р.839
+- `hikkaSkeletonBar()` (р.864)
+- **HikkaListSkeleton** (р.870)
+  - `build()` р.879
+- **HikkaPagedGrid** (р.939)
+  - `createState()` р.984
+- **_HikkaPagedGridState** (р.987)
+  - `initState()` р.1010
+  - `didUpdateWidget()` р.1017
+  - `dispose()` р.1030
+  - `build()` р.1111
+- **HikkaToggleRow** (р.1188)
+  - `build()` р.1205
+- **HikkaInfoTable** (р.1257)
+  - `build()` р.1273
+- **HikkaSearchPill** (р.1382)
+  - `build()` р.1391
+- **HikkaSearchField** (р.1430)
+  - `createState()` р.1443
+- **_HikkaSearchFieldState** (р.1446)
+  - `initState()` р.1451
+  - `didUpdateWidget()` р.1458
+  - `dispose()` р.1471
   - `build()` р.1483
+- **HikkaSearchBar** (р.1539)
+  - `build()` р.1558
 
 ### `lib/widgets/hikka/hikka_community_cards.dart` (421 р.)
 Картки спільноти: `HikkaCollectionFanCard` (віяло з трьох постерів на всю ширину темної картки 232 — постер 86 завширшки, крок 61, ключі `fan-<i>`; менше трьох — по центру, без жодного — заглушка; назва, «@автор · N тайтлів», голоси й коментарі сірим; «Огляд» → «Усе»), `HikkaArticleRow` (стаття рядком: категорія · дата, назва у два рядки, автор із лічильниками, обкладинка праворуч), `HikkaCollectionRow` (колекція рядком: віяло з трьох постерів 52×74, назва, «@автор · N тайтлів», голоси й коментарі), `HikkaAuthorLine(author, date, scale, trailing)` (аватар 26, «@ім’я · дата», дотик → профіль автора), `HikkaStat` (лінійна іконка `LineIcon` + число сірим, `HikkaText.compact`; підказка `Tooltip` лише на ПК, на телефоні — `Semantics`), `HikkaChipRow` (рядок міток, що гортається вбік; `selectedIndex` — вибрана сама прокручується в поле зору).
@@ -2288,18 +2350,18 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - **HikkaArticleRow** (р.358)
   - `build()` р.366
 
-### `lib/widgets/hikka/hikka_discover_page.dart` (233 р.)
+### `lib/widgets/hikka/hikka_discover_page.dart` (244 р.)
 `HikkaDiscoverPage(scale, bottomInset, onRefresh)` — вкладка «Огляд»: заголовок «Огляд» із підписом, одне поле пошуку `HikkaSearchField` для всієї вкладки (`_search`: у «Каталозі» шукає аніме, у «Персонажах» — персонажів; в інших розділах дотик веде до «Каталогу» з курсором; контролери й фокус живуть тут і передаються в `HikkaCatalogPage` / `HikkaCharactersPage`, підказка — `searchHint(tab)`), вкладки-пігулки `AppPillTab` з лінійними іконками (`lineIconOf`) у порядку `HikkaDiscoverPage.order` (Усе, Календар, Колекції, Статті, Каталог, Персонажі; у цьому ж порядку свайп), вміст розділу (`_sections`); відкриті розділи не руйнуються (і не перебудовуються: `_section` кешує їх за масштабом, відступом і оновленням); сторінка слухає `HikkaNav`, але перебудовується лише при зміні розділу (`_shownTab`) — не на кожне відкриття сторінки чи перемикання головних вкладок; потяг вниз оновлює. `iconOf` (Material) лишився для інших місць.
 
-- **HikkaDiscoverPage** (р.21)
-  - `iconOf()` р.31
-  - `lineIconOf()` р.41
-  - `searchHint()` р.55
-  - `createState()` р.62
-- **_HikkaDiscoverPageState** (р.65)
-  - `initState()` р.85
-  - `dispose()` р.92
-  - `build()` р.178
+- **HikkaDiscoverPage** (р.22)
+  - `iconOf()` р.32
+  - `lineIconOf()` р.43
+  - `searchHint()` р.58
+  - `createState()` р.66
+- **_HikkaDiscoverPageState** (р.69)
+  - `initState()` р.90
+  - `dispose()` р.97
+  - `build()` р.189
 
 ### `lib/widgets/hikka/hikka_filter_sheet.dart` (501 р.)
 Панель фільтрів: сортування (напрямок — написом «за спаданням ⌄» біля назви групи), тип, статус виходу, сезон, роки (повзунок із білими ручками й підписами кінців; `RangeSlider` без `divisions`, значення округлює `_rangeRow`: дискретний повзунок плавно доганяв кожен крок і відставав від пальця; тест — `test/hikka_filter_sheet_test.dart`), жанри, оцінка, вікова категорія, «лише з перекладом»; круглі плашки (36, вибрана світліша з жовтою галочкою), що переносяться в рядки. `title` («Сортування й фільтри» у списках), `countOf(filters)` — кнопка «Показати N тайтлів» (рахує за 500 мс після останньої зміни; без лічильника — «Показати результати»; число — `ValueNotifier`, відповідь перебудовує лише кнопку). «Скинути» з’являється, коли щось змінено. На ПК бічна панель, на телефоні — `MobileSheetFrame`.
@@ -2334,15 +2396,15 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - **_BannerSkeleton** (р.241)
   - `build()` р.248
 
-### `lib/widgets/hikka/hikka_hub.dart` (443 р.)
-`HikkaHub(scale, onOpenSettings, localLibraryBuilder, bottomInset)` — вміст застосунку: чотири головні вкладки (`_root(MainTab)`: `HikkaHomePage` / `HikkaDiscoverPage` / `HikkaListsPage` / `HikkaProfilePage`; ліниво, у `Offstage` + `TickerMode`, `_mounted`) і шар відкритих сторінок (`_page(HikkaRoute)`: аніме, персонаж, франшиза, персонажі аніме, колекція, стаття, локальна медіатека, адмін-панель; `_local(r)` — сторінки самого застосунку (медіатека, налаштування, адмін-панель): звичайна смуга «Назад» без «Оновити», без потягу вниз) з плавною зміною (`AppFadeSwitcher`) і `HikkaBackBar` (`_routeTitle` / `_routeUrl`, лише назва розділу без другого рядка; лінійні «Оновити» → `_refreshRoute` (ПК) і «Відкрити на hikka.io»; для локальної медіатеки без цих дій). `_refreshAll` / `_pullRefresh` перезавантажують вкладки (`_refresh`), `_cachedRoot` — сторінки вкладок кешуються за `_rootKey` (масштаб, відступ, оновлення, налаштування каталогу, тема): відкриття сторінки чи перемикання вкладок не перебудовують приховані вкладки. `_forget` скидає запам'ятований стан сторінки (розкрите 18+ лишається — `memo['revealed']`), `_openCatalogSettings` → `HikkaSettingsDialog`. Мишача кнопка «Назад». На сторінці тайтла на телефоні (`HikkaNav.immersive`) — кругла «Назад» `_floatingBack` (коло `floatingButtonSize`, дотик `floatingButtonHit`) і смуга під годинником, що проявляється з прокруткою (`_immersiveScroll` з `ScrollMetricsNotification`/`ScrollUpdateNotification`).
+### `lib/widgets/hikka/hikka_hub.dart` (464 р.)
+`HikkaHub(scale, onOpenSettings, localLibraryBuilder, bottomInset, appInSidebar)` — вміст застосунку (`appInSidebar`: бічне меню тримає «Завантаження» й «Налаштування», «Профіль» їх не повторює; входить у `_rootKey`): чотири головні вкладки (`_root(MainTab)`: `HikkaHomePage` / `HikkaDiscoverPage` / `HikkaListsPage` / `HikkaProfilePage`; ліниво, у `Offstage` + `TickerMode`, `_mounted`) і шар відкритих сторінок (`_page(HikkaRoute)`: аніме, персонаж, франшиза, персонажі аніме, колекція, стаття, локальна медіатека, адмін-панель; `_local(r)` — сторінки самого застосунку (медіатека, налаштування, адмін-панель): звичайна смуга «Назад» без «Оновити», без потягу вниз) з плавною зміною (`AppFadeSwitcher`) і `HikkaBackBar` (`_routeTitle` / `_routeUrl`, лише назва розділу без другого рядка; лінійні «Оновити» → `_refreshRoute` (ПК) і «Відкрити на hikka.io»; для локальної медіатеки без цих дій). `_refreshAll` / `_pullRefresh` перезавантажують вкладки (`_refresh`), `_cachedRoot` — сторінки вкладок кешуються за `_rootKey` (масштаб, відступ, оновлення, налаштування каталогу, тема): відкриття сторінки чи перемикання вкладок не перебудовують приховані вкладки. `_forget` скидає запам'ятований стан сторінки (розкрите 18+ лишається — `memo['revealed']`), `_openCatalogSettings` → `HikkaSettingsDialog`. Мишача кнопка «Назад». На сторінці тайтла на телефоні (`HikkaNav.immersive`) — кругла «Назад» `_floatingBack` (коло `floatingButtonSize`, дотик `floatingButtonHit`) і смуга під годинником, що проявляється з прокруткою (`_immersiveScroll` з `ScrollMetricsNotification`/`ScrollUpdateNotification`).
 
-- **HikkaHub** (р.35)
-  - `createState()` р.60
-- **_HikkaHubState** (р.63)
-  - `initState()` р.93
-  - `dispose()` р.103
-  - `build()` р.327
+- **HikkaHub** (р.37)
+  - `createState()` р.66
+- **_HikkaHubState** (р.69)
+  - `initState()` р.99
+  - `dispose()` р.109
+  - `build()` р.348
 
 ### `lib/widgets/hikka/hikka_lists_page.dart` (754 р.)
 `HikkaListsPage` — вкладка «Списки». Гість: талісман, «Увійдіть через Hikka», одна жовта `HikkaLoginButton`, «Що з’явиться після входу» рядками (`HikkaListsPage.planned`). Після входу: заголовок з ім’ям і кнопкою фільтрів (жовта крапка, коли змінено), вкладки-пігулки `AppPillTab` зі значками `HikkaListMark` і сірими лічильниками (`HikkaWatchStats`; «Улюблене» — серце, число з першої сторінки), рядок сортування (`_sortRow`: «Оновлені нещодавно ⌄» → `showAppMenu` з `HikkaListsPage.sortLabel`; в «Улюбленому» — «N тайтлів») і перемикач «Сіткою» / «Списком» (`StorageService.getHikkaListRows`). Сітка — `HikkaAnimeCard(caption: _metaOf — «6 з 25 · ★ 8», «Анонс · Зима 2027», «Онґоїнґ · 7 з 12», «TV Серіал · 2023 · ★ 9»; progress — смужка для «Дивлюсь» / «Відкладено» / «Кинуто»; seen; onRemove)`; списком — `_ListRow` (мініатюра 48×68, назва, сірий рядок, власна оцінка праворуч або «без оцінки»). Довге натискання — `showHikkaCardMenu` з піднятою карткою. Порожня вкладка — `_empty` (великий значок, `HikkaListsPage.emptyOf`, «Перейти до огляду»; з фільтрами — «Нічого не знайдено»). Фільтри — `HikkaFilterSheet(title: «Сортування й фільтри», countOf)`. Перезавантажується за `HikkaMyList.version` і зміною акаунта; 18+ ховається за `HikkaPrefs.allowAdult`.
@@ -2357,27 +2419,27 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
 - **_ListRow** (р.660)
   - `build()` р.736
 
-### `lib/widgets/hikka/hikka_markdown_view.dart` (464 р.)
+### `lib/widgets/hikka/hikka_markdown_view.dart` (497 р.)
 Віджети описів: `HikkaMarkdownView` (абзаци, списки, цитати, спойлери, посилання → `HikkaNav.openLink`; `linkColor`, `linkUnderline`; `maxLines` — згорнутий вигляд). `HikkaMarkdownView.baseStyle` — один шрифт для обох виглядів (`fontFamilyFallback: MikiSans`), `collapsedSpan` — згорнутий текст одним абзацом, посилання як звичайний текст. `HikkaSynopsis(source, scale, fontSize, lines, color, open, onOpen, onLink)` — опис за варіантом А: `lines` рядків, останній згасає (`ShaderMask`), «Читати далі ⌄»; дотик будь-де розгортає (посилання в згорнутому не діють); розгорнутий — світлі підкреслені посилання й «Згорнути ⌃», висота плавно (`AppAnimatedSize`); короткий текст — одразу повністю. Стан відкриття сторінки тримають у `route.memo['synopsis']` (тайтл, персонаж, людина, колекція; коментарі колекції — `memo['comment-<slug>']`). `HikkaSpoilerBox` — спойлер, спільний для описів і статей.
 
 - **HikkaMarkdownView** (р.17)
-  - `baseStyle()` р.50
-  - `collapsedSpan()` р.60
-  - `createState()` р.81
-- **_HikkaMarkdownViewState** (р.84)
-  - `initState()` р.89
-  - `didUpdateWidget()` р.95
-  - `dispose()` р.101
-  - `build()` р.216
-- **HikkaSynopsis** (р.241)
-  - `createState()` р.268
-- **_HikkaSynopsisState** (р.271)
-  - `didUpdateWidget()` р.276
-  - `build()` р.309
-- **HikkaSpoilerBox** (р.394)
-  - `createState()` р.402
-- **_HikkaSpoilerBoxState** (р.405)
-  - `build()` р.409
+  - `baseStyle()` р.59
+  - `collapsedSpan()` р.69
+  - `createState()` р.90
+- **_HikkaMarkdownViewState** (р.93)
+  - `initState()` р.101
+  - `didUpdateWidget()` р.107
+  - `dispose()` р.116
+  - `build()` р.249
+- **HikkaSynopsis** (р.274)
+  - `createState()` р.301
+- **_HikkaSynopsisState** (р.304)
+  - `didUpdateWidget()` р.309
+  - `build()` р.342
+- **HikkaSpoilerBox** (р.427)
+  - `createState()` р.435
+- **_HikkaSpoilerBoxState** (р.438)
+  - `build()` р.442
 
 ### `lib/widgets/hikka/hikka_my_list_bar.dart` (265 р.)
 `hikkaStatusColor(status)` — приглушені кольори статусів (смужка «Списку» в профілі). `HikkaMyListBar(anime, scale)` — кругла закладка на банері сторінки тайтла: гість — «Додати в список» (веде до входу), ввійшов — сіра з плюсом або жовта зі значком статусу й прогресом «N/M» для «Дивлюсь»; дотик відкриває шторку «Мій список» (`showHikkaListSheet`). `HikkaListMark(status, size, color)` — значки закладки статусів (плюс, трикутник, галочка, пауза, хрестик), спільні для вкладок «Списків», шторки й профілю.
@@ -2407,16 +2469,24 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
   - `dispose()` р.83
   - `build()` р.257
 
-### `lib/widgets/hikka/hikka_admin_page.dart` (744 р.)
+### `lib/widgets/hikka/hikka_admin_page.dart` (1095 р.)
 `HikkaAdminPage(route, scale, bottomInset, api)` — адмін-панель (маршрут `HikkaRouteKind.admin`): зверху хто ти для сервера (`whoami`: «ZEDDY · сповіщення отримують N пристроїв»; помилка — пояснення й «Спробувати ще», форми немає). «Нове сповіщення»: тип плашками `HikkaChip` (`admin-type-news|update|episode`), поля `_AdminField` (заголовок `admin-title` до 120, текст `admin-body` до 300 з лічильниками; тайтл `admin-slug` — slug або посилання, крім «Оновлення»; «Кому» — «Усім» / «Хто стежить за тайтлом»; картинка https), «Як виглядатиме» (`admin-preview`, підпис, що відкриє дотик), «Надіслати» (`admin-send`: перевірка `_problem`, підрахунок, `showAppConfirm` із кількістю пристроїв, результат `admin-result`, текст очищається) і тихе «Скільки отримають?» (`admin-count`). «Надіслані» — журнал `history()` рядками (`HikkaAdminPage.footer`: тип · кому · отримали · коли). Тест `test/admin_panel_test.dart`.
 
-- **HikkaAdminPage** (р.25)
-  - `footer()` р.36
-  - `typeLabel()` р.43
-  - `devices()` р.45
-- **_HikkaAdminPageState** (р.51)
-- **_AdminField** (р.640)
-- **_AdminFieldState** (р.668)
+- **HikkaAdminPage** (р.29)
+  - `footer()` р.52
+  - `typeLabel()` р.59
+  - `devices()` р.61
+  - `createState()` р.64
+- **_HikkaAdminPageState** (р.67)
+  - `initState()` р.126
+  - `dispose()` р.135
+  - `build()` р.948
+- **_AdminField** (р.991)
+  - `createState()` р.1016
+- **_AdminFieldState** (р.1019)
+  - `initState()` р.1023
+  - `dispose()` р.1029
+  - `build()` р.1039
 
 ### `lib/widgets/hikka/hikka_page_kit.dart` (725 р.)
 Каркас сторінок: `HikkaPageFrame` (поля, колонка `HikkaLayout.maxContent(scale)`, прокрутка; `itemCount` / `itemBuilder` — довгий хвіст сторінки лінивим списком після `children`: будуються лише шматки біля екрана, кожен зі своєю шириною від лівого краю — сповіщення, франшиза, стаття; `columnWidth` — ширина вужчої колонки, що стоїть посередині широкого вікна, як колонка статті), `HikkaColumn(scale, child)` — рядок поза рамкою в тій самій колонці (смуга «Назад» маршрутів у `hikka_hub.dart`, крім медіатеки й налаштувань; рядки й скелет «Календаря»), `HikkaCollapsingHeader.maxWidth` — вміст шапки в колонці, тло на всю ширину (усі шапки Hikka, крім вікна налаштувань), `HikkaSection` (заголовок + вміст), `hikkaHeaderPosterWidth`, `hikkaWideBreakpoint` (760), `hikkaReadableWidth`. `HikkaPageFrame.onRefresh` — оновлення потягом вниз (лише на телефоні; на ПК є кнопка «Оновити»); `HikkaTabHeader(scale, title, subtitle, actions)` — заголовок головних вкладок «Огляд» / «Списки» / «Профіль». `HikkaLeadLine(scale, pad, parts)` — сірий рядок під смугою сторінки («Проводжальниця Фрірен · 53»), `HikkaSortLine<T>(value, options, onChanged, caption)` — тихий рядок порядку «Популярні ⌄» зі спільним випадним меню, `hikkaCountLine(scale, icon, text)` — тихий лічильник під іменем («5 аніме»). `HikkaHeaderSlot.put(w, resetOn, same)` — шматок сторінки в спільній шапці; поки `same` (з чого він зроблений) той самий, шапка не перебудовується (календар кладе дні після кожної своєї побудови).
@@ -2503,14 +2573,14 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
   - `dispose()` р.163
   - `build()` р.347
 
-### `lib/widgets/hikka/hikka_profile_page.dart` (326 р.)
-`HikkaProfilePage(scale, bottomInset, onOpenSettings, refreshToken, onRefresh)` — вкладка «Профіль»: заголовок із «Завантаженнями» (`profile-downloads-button` → `HikkaNav.openDownloads`) і шестернею (`HikkaLineButton`, жовта крапка, коли є оновлення). Після входу — `HikkaUserProfile(own: true, extra: (inset) => …)` з блоками `_app` («Застосунок»: «Налаштування» `profile-settings` — «Вигляд, субтитри, відтворення» або стан оновлення `UpdatePrompt.statusLine` («Є оновлення…», «Завантаження оновлення… 34%», «…готове до встановлення»), «Локальна медіатека», коли ввімкнено в «Розробнику», «Адмін-панель» `profile-admin` лише для `AdminApi.instance.visible` → `HikkaNav.openAdmin`) і `_account` («Акаунт»: «Синхронізувати налаштування й теми», «Передавати прогрес у списки» перемикачами, червоне «Вийти з акаунта» через `showAppConfirm`). Гість — `_guest` (сіра аватарка, «Гість», пояснення, `HikkaLoginButton`), «Застосунок» з «Про Miki Miki», підпис «Дані: Hikka · зображення: AniList».
+### `lib/widgets/hikka/hikka_profile_page.dart` (377 р.)
+`HikkaProfilePage(scale, bottomInset, onOpenSettings, refreshToken, onRefresh, appInSidebar)` — вкладка «Профіль»: у шапці «Завантаження» (`profile-downloads-button` → `HikkaNav.openDownloads`) і шестерня (`HikkaLineButton`, жовта крапка, коли є оновлення, тоді відкриває «Про застосунок») — лише без бічного меню (телефон у портреті); з `appInSidebar` шапка — сама назва, бо ці пункти внизу бічного меню. Після входу — `HikkaUserProfile(own: true, extra: (inset) => …)` з блоками `_app` («Застосунок» лише коли є рядки: «Локальна медіатека», коли ввімкнено в «Розробнику», «Адмін-панель» `profile-admin` лише для `AdminApi.instance.visible` → `HikkaNav.openAdmin`; рядків «Завантаження» й «Налаштування» тут немає) і `_account` («Акаунт»: «Синхронізувати налаштування й теми», «Передавати прогрес у списки» перемикачами, червоне «Вийти з акаунта» через `showAppConfirm`). Гість — `_guest` (сіра аватарка, «Гість», пояснення, `HikkaLoginButton`), «Застосунок» з «Про Miki Miki» (`profile-about`), підпис «Дані: Hikka · зображення: AniList».
 
-- **HikkaProfilePage** (р.33)
-  - `createState()` р.56
-- **_HikkaProfilePageState** (р.59)
-  - `dispose()` р.63
-  - `build()` р.248
+- **HikkaProfilePage** (р.34)
+  - `createState()` р.61
+- **_HikkaProfilePageState** (р.64)
+  - `dispose()` р.71
+  - `build()` р.276
 
 ### `lib/widgets/hikka/hikka_schedule_page.dart` (506 р.)
 Вкладка «Календар»: сім денних плашок `_DayPlate` від сьогодні (день тижня й число, жовта крапка сьогодні; ключі `schedule-day-N`, `_day` — зсув від сьогодні), під ними сірий підпис «Сьогодні · N серій», рядки `_EpisodeTile` (час — лише коли змінився, постер 44×62, «Серія N з M», `HikkaListMark` для тайтлів зі списків) і сьогодні лінія «зараз» `_NowLine` перед першою майбутньою серією; розклад підвантажується, доки не покриє тиждень (сторінка перебудовується лише тоді, коли змінилося показане — `_shown`). Дні — у спільній шапці «Огляду» (`hikkaHeaderSlot`, з `same`).
@@ -2613,19 +2683,21 @@ UI KIT: `kSubtitleSampleBackdrop` (світлий пейзаж `assets/images/su
   - `searchSignature()` р.29
 - **_SourcesDialogState** (р.38)
 
-### `lib/widgets/home_hub.dart` (375 р.)
-`HomeHub(scale, onOpenFile, onOpenMultipleFiles, onOpenQueue, onOpenSettings({tab}), reserveBottom)` — оболонка застосунку: чотири вкладки `MainTab` (`iconOf`), на телефоні в портреті — нижня навігація (`bottomNavHeight` 64 dp, цілі ≥ 48, `Semantics(selected)`), на ПК і широких екранах — `AppSidebar` (монограма «M», `AppIdentity.name` / `tagline`, «Налаштування», версія). Сам вміст — `HikkaHub` у `SettingsFont` (на Android текст «Arial» малюється вбудованим Liberation Sans); локальна медіатека (`LocalLibrary`) передається йому будівельником. `HomeHub.lineIconOf(tab)` — лінійні іконки нижньої навігації (`LineIcon` home / search / bookmark / person; без «пігулки», вибрана — акцентна іконка й підпис); `iconOf` лишився для бічного меню ПК. `HomeHub.backHandler` (статичний) = `HikkaNav.back()`; `isCompact(context)`; `debugReset()` — для тестів.
+### `lib/widgets/home_hub.dart` (480 р.)
+`HomeHub(scale, onOpenFile, onOpenMultipleFiles, onOpenQueue, onOpenSettings({tab}), reserveBottom)` — оболонка застосунку: чотири вкладки `MainTab` (`iconOf`), на телефоні в портреті — нижня навігація (`bottomNavHeight` 64 dp, цілі ≥ 48, `Semantics(selected)`), на ПК і широких екранах — `AppSidebar` (угорі `_profileItem` — плитка людини `sidebar-profile`, `AppNavItem(leading: HikkaAvatar, subtitle:)`, світиться на «Профілі», і `_SidebarToggle` поруч, на смузі — над нею; вкладки без «Профілю»; внизу `sidebar-downloads` «Завантаження» (світиться, поки в стеку сторінка завантажень; поруч відсоток поточної серії, на смузі — крапка), `sidebar-settings` «Налаштування» (крапка й підказка `UpdatePrompt.statusLine`, коли є оновлення, тоді відкриває «Про застосунок»), версія й `_SidebarToggle` `sidebar-toggle` — згорнути у вузьку смугу `AppSidebar.rail` / розгорнути, стан — `StorageService.getSidebarRail/saveSidebarRail`); `HikkaHub(appInSidebar: !compact)`. Сам вміст — `HikkaHub` у `SettingsFont` (на Android текст «Arial» малюється вбудованим Liberation Sans); локальна медіатека (`LocalLibrary`) передається йому будівельником. `HomeHub.lineIconOf(tab)` — лінійні іконки нижньої навігації (`LineIcon` home / search / bookmark / person; без «пігулки», вибрана — акцентна іконка й підпис); `iconOf` лишився для бічного меню ПК. `HomeHub.backHandler` (статичний) = `HikkaNav.back()`; `isCompact(context)`; `debugReset()` — для тестів.
 
-- **HomeHub** (р.24)
-  - `debugReset()` р.33
-  - `isCompact()` р.38
-  - `iconOf()` р.42
-  - `lineIconOf()` р.50
-  - `createState()` р.83
-- **_HomeHubState** (р.86)
-  - `initState()` р.90
-  - `dispose()` р.152
-  - `build()` р.178
+- **HomeHub** (р.29)
+  - `debugReset()` р.38
+  - `isCompact()` р.43
+  - `iconOf()` р.47
+  - `lineIconOf()` р.55
+  - `createState()` р.88
+- **_HomeHubState** (р.91)
+  - `initState()` р.103
+  - `dispose()` р.165
+  - `build()` р.191
+- **_SidebarToggle** (р.435)
+  - `build()` р.443
 
 ### `lib/widgets/local_library.dart` (978 р.)
 `LocalLibrary(scale, onOpenFile, onOpenMultipleFiles, onOpenQueue, reserveBottom)` — колишній головний екран (відкрити файл чи посилання, історія файлів, остання черга й плейлисти), тепер прихована «Локальна медіатека» (правило «Локальна медіатека»); відкривається з «Профілю» сторінкою стека. Вкладки — `AppPillTab` (Огляд · Історія · Плейлисти з лічильниками); «Огляд»: «Відкрити» рядками `AppLineRow` (файл, папку, мережевий потік), «Остання черга» плиткою (кадр, «Серія N з M», «Зберегти як плейлист», кругла «Відновити», смужка прогресу черги), «Нещодавно» рядками `AppMediaRow` з кадром 96×54; на ПК — гарячі клавіші.
@@ -2876,16 +2948,32 @@ Stats overlay (AppModalShell): у «Відтворенні» плитка «Ка
 - **_AiringRow** (р.176)
   - `build()` р.184
 
-### `lib/services/backend_client.dart` (340 р.)
+### `lib/services/backend_client.dart` (433 р.)
 `BackendClient` (одинак `BackendClient.instance`, розділ сховища `backend`) — клієнт бекенду на Firebase Functions (проєкт `miki-miki-729d9`, `europe-west1`; код сервера — окремий архів `miki_backend`: `session`, `hikkaToken`, `config`). `ensureSession()` — анонімна сесія на 30 днів (заголовок `x-session`, одна спроба з новою при 401); `hikkaToken(ref)` — обмін коду входу Hikka на токен (секрет клієнта лише на сервері; власний клієнт з налаштувань і далі обмінюється напряму); `refreshMoonKey()` / `cachedMoonKey` — ключ Moon з бекенду (`SourcePrefs.effectiveMoonKey`: власний > з бекенду; вбудованого ключа нема). Запускається у фоні з `main`. Транспорт підміняється (`BackendTransport`); у тестах — `FakeBackend` (`test/support/hikka_account_fakes.dart`). `admin(hikkaToken, action, fields)` — запити адмін-панелі (функція `admin`, заголовок `x-hikka-auth`). `guide(mal)` — гід по серіях MoonAnime (функція `guide`, додаток `tools/backend/guide.ts`: ключ MoonAnime лише на сервері, Firestore `guide/{mal}` — доба для онґоїнґу, тиждень після; `guideThumb` зменшує кадри MoonAnime 1920×1080 до 320×180 WebP, підпис HMAC, кеш CDN Hosting на місяць); 404 (функцію ще не розгорнуто) — до перезапуску не питаємо; `hostingOrigin` — адреса Hosting для `guideThumb`.
 
 - **BackendException** (р.12)
+  - `toString()` р.18
+- **BackendTransport** (р.22)
 - **BackendClient** (р.27)
-  - `debugGet()` р.131
-  - `ensureSession()` р.141
-  - `pushRegister()` р.204
-  - `effectiveTmdbKey()` р.298
-  - `refreshMoonKey()` р.307
+  - `debugRequestVia()` р.122
+  - `debugGet()` р.146
+  - `ensureSession()` р.157
+  - `account()` р.200
+  - `social()` р.209
+  - `media()` р.216
+  - `open()` р.223
+  - `moon()` р.232
+  - `comments()` р.238
+  - `noteSignedOut()` р.257
+  - `hikkaToken()` р.273
+  - `syncGet()` р.282
+  - `syncPut()` р.288
+  - `pushRegister()` р.297
+  - `admin()` р.306
+  - `banners()` р.315
+  - `guide()` р.357
+  - `effectiveTmdbKey()` р.391
+  - `refreshMoonKey()` р.400
 
 ### `lib/services/audio_route_guard.dart` (75 р.)
 `AudioRouteGuard(reload, hasMedia, isPlaying, pause, notice, settle)` — звук у лад із картинкою, коли змінюється вихід (Android): `routeChanged({change, devices, route})` — після `settle` (0,8 с; Bluetooth повідомляє кроками) один `reload` (у плеєрі — mpv `ao-reload`), лише коли щось відкрито; `becomingNoisy()` — пауза й OSD «Пауза: навушники відʼєднано», якщо грало; `route` — куди йде звук. Усе пишеться в журнал (тег `звук`). Створює й підключає `PlayerStateController` (`_audioRoute`). Тест `test/audio_output_test.dart`.
@@ -2949,7 +3037,7 @@ Stats overlay (AppModalShell): у «Відтворенні» плитка «Ка
   - `Function()` р.690
   - `cancel()` р.692
 
-### `lib/services/admin_api.dart` (201 р.)
+### `lib/services/admin_api.dart` (260 р.)
 Адмін-панель (лише ZEDDY). `AdminApi` (одинак `AdminApi.instance`; `backend`, `auth` підміняються): `admins` = {`zeddy`} (сервер має той самий список — `ADMINS` у `tools/backend/admin.ts`, і саме він вирішує), `visible` (вхід у Hikka під адміном), `isAdminName`, `slugOf(slug або hikka.io/anime/…)`, `whoami()` → (імʼя, пристроїв), `count(audienceSlug)`, `send(AdminPush)` → `AdminSendResult`, `history()` → `AdminLogEntry`; помилки — `AdminException` українською (`describe(status, error)`: 403 — не адмін, 404 — функцію не розгорнуто, 429, 400-коди). `AdminPushType` (`news` / `update` / `episode`, `wire`, `label`), `AdminPush` (`target` = `all` | `slug:<тайтл>`, `toJson`), `maxTitle` 120 / `maxBody` 300. Тест `test/admin_panel_test.dart`.
 
 Примітка: `HikkaClientKey` (`services/hikka_client_key.dart`) тепер містить лише референс клієнта (замаскований; не секрет); секрету клієнта Hikka в застосунку немає — код входу міняє бекенд (`BackendClient.hikkaToken`). У тестах — `HikkaClientKey.testReference`.
@@ -2964,78 +3052,91 @@ Stats overlay (AppModalShell): у «Відтворенні» плитка «Ка
 
 Примітка (1.1.2): комерційні шрифти (Trebuchet MS, Impress BT) не входять до репозиторію (`.gitignore`) і застосунку: `SystemFonts.embedded` порожній, типовий шрифт субтитрів — `SystemFonts.defaultFont` (Arial на ПК, Roboto на Android). Історія змін — `CHANGELOG.md`; нотатки релізу CI бере з розділу `## <версія>` цього файлу (без нього збірка тега падає).
 
-- **AdminPushType** (р.5)
-- **AdminPush** (р.21)
-  - `toJson()` р.39
-- **AdminSendResult** (р.50)
-- **AdminLogEntry** (р.58)
-- **AdminException** (р.95)
-- **AdminApi** (р.106)
-  - `isAdminName()` р.125
-  - `slugOf()` р.134
-  - `describe()` р.157
-  - `whoami()` р.173
-  - `count()` р.179
-  - `send()` р.184
+- **AdminPushType** (р.6)
+- **AdminPush** (р.22)
+  - `toJson()` р.40
+- **AdminSendResult** (р.51)
+- **AdminLogEntry** (р.59)
+- **AdminException** (р.96)
+  - `toString()` р.102
+- **AdminApi** (р.107)
+  - `isAdminName()` р.126
+  - `slugOf()` р.135
+  - `describe()` р.158
+  - `whoami()` р.176
+  - `count()` р.182
+  - `send()` р.187
+  - `history()` р.197
+  - `roleList()` р.205
+  - `roleSet()` р.213
+  - `keyList()` р.220
+  - `keyCreate()` р.227
+  - `keyDisable()` р.232
+- **AdminApiKey** (р.236)
 
 ### `lib/models/hikka_profile_models.dart`
 Публічний профіль Hikka: `HikkaUser` (+ `HikkaUserLink`, `roleLabel`, `fromMe`), `HikkaUserStats` (улюблене, коментарі, відгуки, правки), `HikkaFollowStats`, `HikkaActivityDay.parseList` (365 днів, опівніч UTC), `HikkaHistoryEntry` (`isAnime`, `describe()`: «Переглянуто епізод 12 з 19», «Завершено», «Додано до списку «…»», «Оцінка N», «Додано до улюблених»…), `HikkaProfileText.watchTime` / `historyDay`. `HikkaWatchStats.duration` — хвилини перегляду.
 
-### `lib/widgets/hikka/hikka_user_profile.dart` (1352 р.)
+### `lib/widgets/hikka/hikka_user_profile.dart` (1624 р.)
 `HikkaUserProfile(username, seed, scale, own, reloadKey, extra)` — профіль-вітрина (кладеться в `HikkaPageFrame`): `HikkaProfileCard(user, follow, watch, coverAnime, wide, onStatus)` — картка `bgSurface` з рамкою: обкладинка `_ProfileCover` (своя `user.cover` — уся, `HikkaProfileCard.coverHeight(width, scale)` = 3:1 ширини картки, як обкладинки Hikka 1500×500, від 96 до `maxCover` 220 ×scale; під нею її розмите віддзеркалене продовження за аватаром і ім’ям до `HikkaProfileCard.coverReach` (0.62) висоти картки, щонайменше до імені (`Positioned.fill` + `LayoutBuilder`), тане у фон за `HikkaExtendedPicture.trail` — останній слабкий відтінок згасає десь посередині (`HikkaExtendedPicture` з `hikka_banner.dart`, спільне з банером тайтлу на телефоні); саму картинку ніщо не затемнює; без своєї — `HikkaTitleBackdrop(fadeTo:)` першого улюбленого, інакше останнього з «Дивлюсь»; під усім — м’яка заливка акцентом; шари під градієнтом кінчаються там, де він уже суцільний, бо два краї на одному дробовому пікселі лишають риску), кругла аватарка `_ProfileAvatar` на нижньому краї картинки, ім’я з роллю сірою плашкою, «На Hikka з …», «N стежать · M відстежує», опис, посилання плашками — усе по центру; під лінією три числа («у списку», «переглянуто», «у перегляді» — `HikkaProfileText.watchTimeShort`) і `HikkaListSummary(stats, onStatus)` (смужка часток `list-bar`, під нею статуси з крапкою кольору й числом `list-row-<name>`, нульові не показуються). Далі «Зараз дивлюсь» (`_WatchingNow`: `watchList(status: watching, size: 4)`, рядки `_WatchingRow` — постер, назва, «5 з 28 серій», смужка прогресу; свій профіль — «+1» `watching-next-<slug>` через `HikkaMyList.save`, остання серія → «Переглянуто», і «Усі» → «Списки»), улюблені аніме й персонажі полицями в один ряд, «Активність» без рамки (`_ActivityCard`: заголовок із «N дій за рік», `HikkaActivityHeatmap` — `level(actions, max)` 0…4, три числа «коментарі · відгуки · правки»), статті (`HikkaArticleRow`) і колекції (`HikkaCollectionRow`) через `_AuthoredList`, «Історія» (`HikkaHistoryList`, сірі підписи днів). `extra(inset)` (свій профіль: «Застосунок» і «Акаунт») — на телефоні в самому низу, на широкому (`HikkaUserProfile.wideWidth`: 880, ПК ×scale) — картка колонкою 372×scale ліворуч із `extra` під нею, решта праворуч. Улюблене й «Зараз дивлюсь» вантажаться разом із шапкою (`_favourites`, `_watching`), обкладинку обирають після обох відповідей; `HikkaUserPage(route)` — сторінка чужого профілю. Прев'ю картки зі справжньою обкладинкою: `PREVIEW=1 VARIANT=<назва> COVER=<jpg> AVATAR=<jpg> [SCALE=1.15] flutter test --update-goldens test/profile_cover_preview_test.dart` → `test/preview/profile_cover_<назва>.png` (Pixel 8 Pro, DPR 2.61).
 
-- **HikkaUserProfile** (р.39)
-  - `wideWidth()` р.54
-  - `createState()` р.57
-- **_Core** (р.61)
-- **_HikkaUserProfileState** (р.70)
-  - `initState()` р.86
-  - `didUpdateWidget()` р.92
-  - `build()` р.142
-- **HikkaProfileCard** (р.282)
-  - `coverHeight()` р.298
-  - `build()` р.309
-- **_ProfileCover** (р.476)
-  - `build()` р.485
-- **_ProfileAvatar** (р.557)
-  - `build()` р.565
-- **HikkaListSummary** (р.585)
-  - `build()` р.593
-- **_StatusCount** (р.627)
-  - `build()` р.636
-- **_WatchingNow** (р.674)
-  - `build()` р.685
-- **_WatchingRow** (р.739)
-  - `createState()` р.747
-- **_WatchingRowState** (р.750)
-  - `didUpdateWidget()` р.756
-  - `build()` р.790
-- **_ActivityCard** (р.877)
-  - `build()` р.887
-- **HikkaActivityHeatmap** (р.939)
-  - `level()` р.946
-  - `createState()` р.949
-- **_HikkaActivityHeatmapState** (р.952)
-  - `colorOf()` р.957
-  - `build()` р.962
-- **_HeatmapPainter** (р.1048)
-  - `paint()` р.1072
-  - `shouldRepaint()` р.1100
-- **_AuthoredList** (р.1106)
-  - `build()` р.1119
-- **HikkaHistoryList** (р.1155)
-  - `createState()` р.1165
-- **_HikkaHistoryListState** (р.1168)
-  - `initState()` р.1178
-  - `build()` р.1214
-- **_HistoryRow** (р.1257)
-  - `build()` р.1265
-- **HikkaUserPage** (р.1308)
-  - `createState()` р.1316
-- **_HikkaUserPageState** (р.1319)
-  - `initState()` р.1323
-  - `dispose()` р.1333
-  - `build()` р.1340
+- **HikkaUserProfile** (р.42)
+  - `wideWidth()` р.67
+  - `createState()` р.70
+- **_Core** (р.74)
+- **_HikkaUserProfileState** (р.83)
+  - `initState()` р.103
+  - `dispose()` р.114
+  - `didUpdateWidget()` р.127
+  - `build()` р.186
+- **HikkaProfileCard** (р.345)
+  - `coverHeight()` р.403
+  - `build()` р.414
+- **_CountLink** (р.642)
+  - `build()` р.651
+- **_ProfileCover** (р.679)
+  - `build()` р.688
+- **HikkaProfileAvatar** (р.761)
+  - `build()` р.777
+- **HikkaListSummary** (р.812)
+  - `build()` р.820
+- **_StatusCount** (р.854)
+  - `build()` р.863
+- **_WatchingNow** (р.901)
+  - `build()` р.912
+- **_WatchingRow** (р.966)
+  - `createState()` р.974
+- **_WatchingRowState** (р.977)
+  - `didUpdateWidget()` р.983
+  - `build()` р.1017
+- **_ActivityCard** (р.1104)
+  - `build()` р.1114
+- **HikkaActivityHeatmap** (р.1166)
+  - `level()` р.1173
+  - `createState()` р.1176
+- **_HikkaActivityHeatmapState** (р.1179)
+  - `colorOf()` р.1184
+  - `build()` р.1189
+- **_HeatmapPainter** (р.1275)
+  - `paint()` р.1299
+  - `shouldRepaint()` р.1327
+- **_AuthoredList** (р.1333)
+  - `build()` р.1346
+- **HikkaHistoryList** (р.1382)
+  - `createState()` р.1392
+- **_HikkaHistoryListState** (р.1395)
+  - `initState()` р.1405
+  - `build()` р.1441
+- **_HistoryRow** (р.1484)
+  - `build()` р.1492
+- **HikkaUserPage** (р.1535)
+  - `createState()` р.1543
+- **_HikkaUserPageState** (р.1546)
+  - `initState()` р.1550
+  - `dispose()` р.1560
+  - `build()` р.1567
+- **HikkaProfilePencil** (р.1582)
+  - `build()` р.1589
 
 ### `lib/utils/app_clock.dart`
 `AppClock.now` — «зараз» для екранів Hikka з днями й годинами (розклад, стрічка серій, «Сьогодні» / «Вчора», наступна серія). Тести (`HikkaTestEnv`) фіксують середу 4 листопада 2026, 12:00, а `FakeHikka` зсуває знімок розкладу на ціле число тижнів, тож знімки екрана й перевірки не залежать від дня запуску. Новий код, що показує дату чи час на екранах Hikka, бере `AppClock.now()`, а не `DateTime.now()`.
@@ -3051,3 +3152,378 @@ Stats overlay (AppModalShell): у «Відтворенні» плитка «Ка
 Примітка (оновлення в застосунку, адмін-панель): нові файли — `lib/services/app_updater.dart` (завантаження й встановлення), `lib/services/admin_api.dart`, `lib/widgets/hikka/hikka_admin_page.dart`, `tools/backend/admin.ts`, `android/app/src/main/res/xml/update_paths.xml`; залежність `crypto` (SHA-256), `androidx.core:core` у `android/app/build.gradle.kts` (FileProvider). `LineIcon.shield` — значок адмін-панелі. Тести: `test/app_updater_test.dart` (група «завантаження»: `FakeServer` з `Range`, обрив, скасування, контрольна сума, Android-дозвіл, Windows), `test/update_prompt_test.dart` (стани вікна; завантаження в `tester.runAsync`), `test/deep_links_test.dart` (`update`, `notifications`), `test/admin_panel_test.dart` (`FakeAdminServer` — функція `admin`; `signedIn(username)`), `test/update_flow_test.dart` (вікно на справжньому `HomeHub` через `mountPerfHub`: запит із повідомлення до появи екрана, завантаження, що скінчилося за повним плеєром чи на відкритому екрані).
 
 Примітка (звук): затримка й моно — `MpvConfig.audioOptions` (`gapless-audio=weak`, Android `ao=audiotrack,opensles`), `AudioRouteGuard` (`ao-reload` після зміни пристрою виводу, пауза, коли навушники зняли; Android — `AudioDeviceCallback` і `ACTION_AUDIO_BECOMING_NOISY` у `MainActivity.kt`), рядки виходу звуку mpv (`AO: …`, повідомлення `ao/…`) — у журнал під тегом `звук` (`PlayerStateController`, слухач `player.stream.log`). Перевірка поведінки mpv: `tools/audio_bench.py` (потрібні mpv, ffmpeg, numpy; файли — `tools/.audio_bench/`, у git не йдуть). Тест `test/audio_output_test.dart`.
+
+### `lib/models/miki_profile_models.dart` (282 р.)
+Профілі Miki Miki: `MikiLink`, `MikiUser` (`uid` — незмінний id, `handle` — нік, `displayName`, `toCardUser()` для `HikkaProfileCard`, `copyWith` лічильників), `MikiUserCard` (`youFollow`, `withFollow`), `MikiProfileView` (`youFollow`, `followsYou`), `MikiPage` (`next`).
+
+- **MikiLink** (р.10)
+  - `toJson()` р.18
+- **MikiRole** (р.28)
+  - `of()` р.32
+- **MikiPresenceVisibility** (р.43)
+  - `of()` р.51
+- **MikiActivity** (р.55)
+  - `fromJson()` р.71
+  - `toPing()` р.88
+  - `positionAt()` р.91
+  - `timeAt()` р.98
+  - `clock()` р.100
+- **MikiPresence** (р.115)
+  - `fromJson()` р.121
+  - `toJson()` р.123
+- **MikiUser** (р.127)
+  - `toJson()` р.188
+  - `copyWith()` р.207
+  - `toCardUser()` р.225
+- **MikiUserCard** (р.238)
+  - `withFollow()` р.263
+- **MikiProfileView** (р.267)
+- **MikiPage** (р.276)
+
+### `lib/services/miki_account.dart` (414 р.)
+Акаунт Miki Miki через бекенд (`account`, `social`): `MikiAccount` (ChangeNotifier, розділ `miki_account`; вхід поштою, Google з опитуванням, вихід, профіль, картинки, імпорт з Hikka), `MikiSocial` (чужі профілі й підписки за id), `MikiError`, `mikiErrorText` (коди сервера → українською).
+
+- `mikiErrorText()` (р.20)
+- **MikiImageKind** (р.52)
+- **MikiAccount** (р.55)
+  - `refresh()` р.172
+  - `signIn()` р.177
+  - `signUp()` р.186
+  - `resetPassword()` р.196
+  - `signInWithGoogle()` р.204
+  - `cancelGoogle()` р.277
+  - `signOut()` р.285
+  - `updateProfile()` р.309
+  - `setImage()` р.321
+  - `removeImage()` р.331
+  - `importHikka()` р.337
+  - `noteFollowing()` р.345
+- **MikiSocial** (р.353)
+  - `profile()` р.361
+  - `setFollow()` р.368
+  - `followers()` р.374
+  - `following()` р.375
+  - `ping()` р.384
+  - `offline()` р.390
+  - `search()` р.396
+- **MikiError** (р.404)
+  - `toString()` р.412
+
+### `lib/widgets/miki/miki_account_ui.dart` (911 р.)
+`MikiField` (поле з підписом, лічильником, «@», паролем), `MikiSignInForm` (вхід / новий акаунт / скидання, на сторінці), `MikiGoogleButton`, `MikiGoogleWaiting`, `MikiSignInDialog` (лише для «Стежити» гостя), `MikiProfileEditForm` (банер, аватар, «Взяти з Hikka», ім'я, нік, опис, посилання), `MikiFollowButton`.
+
+- **MikiField** (р.26)
+  - `createState()` р.63
+- **_MikiFieldState** (р.66)
+  - `initState()` р.71
+  - `dispose()` р.77
+  - `build()` р.87
+- **_SignMode** (р.177)
+- **MikiModeSwitch** (р.181)
+- **MikiSignInForm** (р.186)
+  - `createState()` р.205
+- **_MikiSignInFormState** (р.208)
+  - `dispose()` р.220
+  - `build()` р.251
+- **MikiGoogleButton** (р.393)
+  - `build()` р.405
+- **MikiSegmented** (р.411)
+  - `build()` р.421
+- **MikiGoogleWaiting** (р.458)
+  - `build()` р.464
+- **MikiSignInDialog** (р.483)
+  - `show()` р.490
+  - `build()` р.497
+- **MikiProfileEditForm** (р.510)
+  - `createState()` р.522
+- **_LinkRow** (р.525)
+  - `dispose()` р.533
+- **_MikiProfileEditFormState** (р.541)
+  - `dispose()` р.555
+  - `build()` р.713
+- **MikiFollowButton** (р.835)
+  - `createState()` р.847
+- **_MikiFollowButtonState** (р.850)
+  - `didUpdateWidget()` р.855
+  - `build()` р.889
+
+### `lib/widgets/miki/miki_people_page.dart` (594 р.)
+Сторінки: `MikiProfileEditPage` (`mikiEdit`), `MikiUserPage` (`mikiUser`: чужий профіль, «Стежити», «Стежить за вами»), `MikiPersonRow`, `MikiPeoplePage` (`mikiPeople`: «Стежать» / «Відстежує», «Miki Miki» / «Hikka · нік», «Показати ще»).
+
+- **MikiProfileEditPage** (р.28)
+  - `createState()` р.36
+- **_MikiProfileEditPageState** (р.39)
+  - `dispose()` р.43
+  - `build()` р.49
+- **MikiUserPage** (р.75)
+  - `createState()` р.83
+- **_MikiUserPageState** (р.86)
+  - `initState()` р.92
+  - `dispose()` р.101
+  - `build()` р.115
+- **MikiPersonRow** (р.169)
+  - `build()` р.185
+- **MikiPeoplePage** (р.217)
+  - `createState()` р.225
+- **_MikiPeoplePageState** (р.228)
+  - `initState()` р.257
+  - `dispose()` р.263
+  - `build()` р.319
+- **MikiSearchPage** (р.421)
+  - `createState()` р.436
+- **_MikiSearchPageState** (р.439)
+  - `initState()` р.453
+  - `dispose()` р.461
+  - `build()` р.518
+
+### `lib/models/comment_models.dart` (377 р.)
+Коментарі під тайтлом: `MikiComment` (Miki Miki: `shownText` — згадки `<@uid>` → `[@нік](miki-user:uid)`, `plainQuote`), `MikiCommentAuthor` (роль, брелки), `MikiQuote` (на що відповідь), `MikiBadge`, `MikiReaction`; `HikkaComment` (`flatReplies` — гілка однією лінією).
+
+- **MikiBadge** (р.12)
+  - `fromJson()` р.24
+- **MikiCommentAuthor** (р.33)
+- **MikiQuote** (р.58)
+  - `fromJson()` р.66
+- **MikiReaction** (р.75)
+- **MikiComment** (р.83)
+  - `showMentions()` р.171
+  - `plainQuote()` р.178
+- **HikkaComment** (р.182)
+  - `withMyScore()` р.231
+- **MikiMedia** (р.263)
+  - `fromJson()` р.277
+- **MikiMediaHide** (р.300)
+  - `of()` р.307
+- **MikiMediaItem** (р.315)
+- **MikiMediaPack** (р.338)
+- `mikiSafeMarkdown()` (р.374)
+
+### `lib/services/miki_comments.dart` (490 р.)
+`MikiCommentsApi` (`comments` бекенду: list / replies / post / edit / delete / react / vote), `mikiReactions`, `FeedComment` (`MikiFeedComment` / `HikkaFeedComment`), `ReplyTarget`, `TitleComments` — стрічка тайтлу: обидва джерела сторінками, `items` — лише те, що точно по порядку; `send` — новий у Miki, відповідь Hikka — на Hikka (`answersOnHikka`) чи `hk:` у Miki.
+
+- **MikiCommentsApi** (р.21)
+  - `list()` р.43
+  - `replies()` р.53
+  - `post()` р.63
+  - `edit()` р.77
+  - `delete()` р.78
+  - `react()` р.79
+  - `vote()` р.80
+- **FeedComment** (р.87)
+- **MikiFeedComment** (р.95)
+- **HikkaFeedComment** (р.105)
+- **ReplyTarget** (р.116)
+- **TitleComments** (р.130)
+  - `repliesOf()` р.183
+  - `replyCount()` р.186
+  - `start()` р.196
+  - `reload()` р.202
+  - `more()` р.216
+  - `loadHikkaBranch()` р.296
+  - `say()` р.315
+  - `send()` р.321
+  - `react()` р.436
+  - `vote()` р.439
+  - `hikkaVoteBlock()` р.445
+  - `voteHikka()` р.452
+  - `edit()` р.483
+  - `delete()` р.485
+- **MikiMediaPick** (р.489)
+
+### `lib/services/skips/miki_skips.dart` (100 р.)
+Відкрита база таймкодів Miki Miki (`/api/v1/skips`): читання як ще одна база й надсилання впевненого.
+
+- **MikiOpenCall** (р.14)
+- **MikiSkips** (р.16)
+  - `shareOn()` р.33
+  - `times()` р.44
+  - `share()` р.74
+- `mikiTitleOf()` (р.96)
+
+### `lib/services/moon_catalog.dart` (319 р.)
+Тайтли MoonAnime без Hikka: `MoonCatalog` (бекенд `moon`), `MoonSource`, слаг `moon-<id>`.
+
+- **MoonExtra** (р.20)
+  - `toJson()` р.60
+  - `toAnime()` р.74
+  - `matches()` р.98
+- **MoonVideo** (р.106)
+- **MoonTitle** (р.130)
+  - `toAnime()` р.152
+- `moonIdOf()` (р.158)
+- **MoonCatalog** (р.161)
+  - `extras()` р.191
+  - `search()` р.216
+  - `title()` р.219
+  - `reset()` р.234
+- **MoonSource** (р.243)
+  - `popular()` р.267
+  - `latest()` р.269
+  - `search()` р.271
+  - `details()` р.276
+  - `episodes()` р.282
+  - `videos()` р.304
+  - `hosters()` р.307
+  - `hosterVideos()` р.310
+  - `animeWebUrl()` р.313
+
+### `lib/widgets/hikka/moon_extras.dart` (175 р.)
+Полиця, рядок пошуку й вкладка «MoonAnime».
+
+- **MoonShelf** (р.19)
+  - `build()` р.36
+- **MoonCatalogHeader** (р.51)
+  - `createState()` р.59
+- **_MoonCatalogHeaderState** (р.62)
+  - `initState()` р.64
+  - `dispose()` р.71
+  - `build()` р.81
+- **MoonExtrasPage** (р.100)
+  - `createState()` р.108
+- **_MoonExtrasPageState** (р.111)
+  - `initState()` р.115
+  - `dispose()` р.125
+  - `build()` р.136
+
+### `lib/services/miki_rich_text.dart` (404 р.)
+Форматування в полі коментаря без розмітки: слова + позначені діапазони, у markdown і назад.
+
+- **MikiMark** (р.10)
+- **MikiMarkRange** (р.13)
+  - `copy()` р.21
+  - `toString()` р.32
+- **MikiRichController** (р.42)
+  - `value()` р.54
+  - `clear()` р.61
+  - `setRich()` р.67
+  - `has()` р.131
+  - `blockAt()` р.134
+  - `toggle()` р.143
+  - `setBlockLabel()` р.171
+  - `removeMark()` р.176
+  - `buildTextSpan()` р.182
+  - `toMarkdown()` р.212
+
+### `lib/services/miki_media.dart` (92 р.)
+`MikiMediaApi` — стікери й ґіфки (`media` бекенду): `packs()` (тримається `keep` = 5 хв), адмін: `adminPacks`, `savePack`, `removePack`, `addItem(bytes, tags)`, `setTags`, `removeItem`; `mikiTagsOf(text)` — слова через кому. Бекенд `media.ts`: `mediaPacks/{id}` (sticker | gif, items з `tags`), Storage `media/{pack}/{id}.webp` (стікер ≤ 512, ґіфка ≤ 480, анімація зберігається), змінює лише роль `admin`; коментар — `post {media: {pack, id}}` (копія картинки в коментарі). Зовнішніх каталогів ґіфок немає (Tenor API закрито 30.06.2026).
+
+- **MikiMediaApi** (р.11)
+  - `packs()` р.39
+  - `adminPacks()` р.55
+  - `savePack()` р.64
+  - `removePack()` р.67
+  - `addItem()` р.73
+  - `setTags()` р.78
+  - `removeItem()` р.80
+- `mikiTagsOf()` (р.84)
+
+### `lib/widgets/miki/miki_media_ui.dart` (543 р.)
+`MikiMediaImage`, `MikiMediaView` (у коментарі: стікер ≤ 140, ґіфка ≤ 260), `showMikiMediaPicker` / `MikiMediaPicker` (шторка: «Стікери» / «ГІФ», пошук за словами `mikiMediaSearch`, набори, сітка; `MikiPicked`), `MikiMediaAdminPage` (`HikkaRouteKind.mikiMedia`, з адмін-панелі «Стікери й ґіфки»: новий набір, «Додати» — кілька файлів, дотик — слова (`_TagsDialog`), довге — прибрати, сховати / видалити набір; `debugPickFiles` — тести).
+
+- **MikiPicked** (р.29)
+- **MikiMediaImage** (р.32)
+  - `build()` р.41
+- **MikiMediaView** (р.55)
+  - `build()` р.62
+- **_MediaSpoiler** (р.93)
+  - `createState()` р.102
+- **_MediaSpoilerState** (р.105)
+  - `build()` р.109
+- `showMikiMediaPicker()` (р.148)
+- **MikiMediaPicker** (р.157)
+  - `createState()` р.165
+- **_MikiMediaPickerState** (р.168)
+  - `initState()` р.178
+  - `dispose()` р.184
+  - `build()` р.199
+- **MikiMediaAdminPage** (р.276)
+  - `createState()` р.292
+- **_MikiMediaAdminPageState** (р.295)
+  - `initState()` р.306
+  - `dispose()` р.312
+  - `build()` р.367
+- **_TagsDialog** (р.501)
+  - `createState()` р.508
+- **_TagsDialogState** (р.511)
+  - `dispose()` р.515
+  - `build()` р.521
+
+### `lib/services/miki_presence.dart` (151 р.)
+`MikiPresenceService` — «в мережі» й що грає: `presence.ping` раз на `every`, поки на екрані й є вхід; `nudge` (плеєр) не частіше `minGap`; фон / вихід — `presence.off`. `source` ставить `PlayerStateController`.
+
+- **MikiPresenceService** (р.14)
+  - `start()` р.50
+  - `startWithoutBinding()` р.60
+  - `stop()` р.67
+  - `nudge()` р.102
+  - `didChangeAppLifecycleState()` р.144
+
+### `lib/widgets/miki/miki_presence_ui.dart` (298 р.)
+`mikiOnlineColor`, `mikiRingColor` (зелене — в мережі, акцент — дивиться), `MikiRoleBadge` (щит, `compact`), `MikiActivityLine` («Переглядає «…»: 04:37 / 23:57», час іде щосекунди; дотик — тайтл).
+
+- `mikiRingColor()` (р.20)
+- **MikiRoleBadge** (р.26)
+  - `build()` р.34
+- **MikiActivityLine** (р.58)
+  - `createState()` р.70
+- **_MikiActivityLineState** (р.73)
+  - `initState()` р.77
+  - `didUpdateWidget()` р.83
+  - `dispose()` р.94
+  - `build()` р.100
+- **MikiBannerTone** (р.139)
+- **MikiPresenceBanner** (р.144)
+  - `createState()` р.160
+- **_MikiPresenceBannerState** (р.163)
+  - `initState()` р.168
+  - `didUpdateWidget()` р.174
+  - `dispose()` р.187
+  - `build()` р.193
+
+### `lib/widgets/miki/miki_comments_ui.dart` (1212 р.)
+Вигляд TikTok. `MikiCommentsSection` — плитка «Коментарі N» з 1–2 останніми (без розмітки, спойлер — «[спойлер]»); дотик: телефон — шторка знизу (88 %), ПК — панель на місці (680, ширина ≤ 860). `MikiCommentsPanel` — «Коментарі: N» + хрестик, список, поле внизу (над клавіатурою). Коментар (`_CommentView`): аватар (Hikka — «H» у куті), сіре ім'я + роль, брелки, «Hikka», цитата (`_Quote`), текст (`HikkaMarkdownView(blockGap: 6, trimEnd)`), «дата · Відповісти», праворуч серце = голос «вгору» з числом; довге натискання / правий клік — «Не подобається», редагувати, видалити. Реакцій у коментарях немає (сервер їх уміє — `react`; лишено для особистих повідомлень і чату). Поле: одна кнопка «Стікери й ґіфки» (`composer-sticker`, `showMikiMediaPicker` на останній вкладці — `_lastGif`; вкладення над полем, можна без тексту), форматування — `contextMenuBuilder` виділеного тексту (`mikiFormats`, `mikiWrapSelection`: обгортає й знімає). Відповіді — «—— Переглянути відповіді: N ⌄».
+
+- **MikiComposerMenu** (р.50)
+  - `createState()` р.58
+- **_MikiComposerMenuState** (р.61)
+  - `build()` р.72
+- **MikiCommentsSection** (р.142)
+  - `createState()` р.157
+- **_MikiCommentsSectionState** (р.160)
+  - `initState()` р.167
+  - `didUpdateWidget()` р.174
+  - `dispose()` р.184
+  - `build()` р.223
+- **MikiPullSheet** (р.336)
+  - `createState()` р.347
+- **_MikiPullSheetState** (р.350)
+  - `dispose()` р.358
+  - `build()` р.406
+- **MikiCommentsPanel** (р.434)
+  - `createState()` р.447
+- **_MikiCommentsPanelState** (р.450)
+  - `initState()` р.476
+  - `dispose()` р.486
+  - `build()` р.670
+- **_CommentView** (р.941)
+  - `build()` р.1072
+- **_Quote** (р.1159)
+  - `build()` р.1166
+- **_Badge** (р.1194)
+  - `build()` р.1201
+
+### `lib/services/google_native.dart` (61 р.)
+`GoogleNative.idToken(clientId)` — Android: системний вибір акаунта (`google_sign_in`, Credential Manager) → ID-токен для веб-клієнта; `GoogleNativeException` (`cancelled` / `unavailable` → браузер).
+
+- **GoogleNativeFailure** (р.10)
+- **GoogleNativeException** (р.18)
+  - `toString()` р.25
+- **GoogleNative** (р.29)
+  - `idToken()` р.33
+
+### `lib/widgets/miki/miki_guest_panel.dart` (96 р.)
+`MikiGuestPanel` — вхід гостя у «Профілі» без карток: `a1` (по центру, Google — головна кнопка, «Немає акаунта? Створити» під формою) і `a2` («Гість» ліворуч, перемикач «Увійти / Новий акаунт» угорі); `chosen` — у застосунку; Hikka — рядок під формою. `MikiSignInForm(googleSolid:, modeSwitch: MikiModeSwitch.pills|links|segmented)`, `MikiSegmented`.
+
+- **MikiGuestPanel** (р.16)
+  - `build()` р.56
+

@@ -1,5 +1,6 @@
 /// Minimal Markdown parsing for Hikka descriptions: paragraphs, links, bold and italic, quotes,
-/// lists, headings and spoiler blocks (`:::spoiler … :::`). No dependencies and no Flutter;
+/// lists, headings, spoiler blocks (`:::spoiler … :::`, with an own label: `:::spoiler Label`) and inline spoilers
+/// (`||text||`, Miki Miki's comments; `:spoiler[text]`, Hikka's). No dependencies and no Flutter;
 /// covered by tests. Anything the parser did not recognize stays plain text.
 library;
 
@@ -15,18 +16,21 @@ class MdSpan {
   final String? url;
   final String? title;
 
-  const MdSpan(this.text, {this.bold = false, this.italic = false, this.url, this.title});
+  /// An inline spoiler (`||…||`): its number within the text (all its fragments open together), 0 — none
+  final int spoiler;
+
+  const MdSpan(this.text, {this.bold = false, this.italic = false, this.url, this.title, this.spoiler = 0});
 
   bool get isBreak => text == '\n';
   bool get isLink => url != null;
 
-  bool _sameStyle(MdSpan o) => bold == o.bold && italic == o.italic && url == o.url && title == o.title;
+  bool _sameStyle(MdSpan o) => bold == o.bold && italic == o.italic && url == o.url && title == o.title && spoiler == o.spoiler;
 
   @override
   bool operator ==(Object other) => other is MdSpan && other.text == text && _sameStyle(other);
 
   @override
-  int get hashCode => Object.hash(text, bold, italic, url, title);
+  int get hashCode => Object.hash(text, bold, italic, url, title, spoiler);
 
   @override
   String toString() => 'MdSpan(${text.replaceAll('\n', '\\n')}${bold ? ', bold' : ''}${italic ? ', italic' : ''}${url != null ? ', $url' : ''})';
@@ -112,8 +116,12 @@ class HikkaMarkdown {
     if (source == null) return const [];
     final text = source.replaceAll('\r\n', '\n').replaceAll('\r', '\n').replaceAll('​', '').replaceAll('﻿', '');
     if (text.trim().isEmpty) return const [];
+    _spoilers = 0;
     return _blocks(text.split('\n'));
   }
+
+  /// Numbers of the inline spoilers within one [parse]
+  static int _spoilers = 0;
 
   /// Plain text without markup (spoilers are skipped): for short excerpts
   static String plain(String? source, {String separator = '\n', bool includeSpoilers = false}) {
@@ -137,7 +145,20 @@ class HikkaMarkdown {
     return out.where((s) => s.isNotEmpty).join(separator);
   }
 
-  static String _plainSpans(List<MdSpan> spans) => spans.map((s) => s.text).join();
+  /// An inline spoiler shows as one «[спойлер]», never its words
+  static String _plainSpans(List<MdSpan> spans) {
+    final out = StringBuffer();
+    var last = 0;
+    for (final s in spans) {
+      if (s.spoiler == 0) {
+        out.write(s.text);
+      } else if (s.spoiler != last) {
+        out.write('[спойлер]');
+      }
+      last = s.spoiler;
+    }
+    return out.toString();
+  }
 
   // ── Blocks ──
 
@@ -245,7 +266,7 @@ class HikkaMarkdown {
       if (s.text.isEmpty) continue;
       if (merged.isNotEmpty && !s.isBreak && !merged.last.isBreak && merged.last._sameStyle(s)) {
         final prev = merged.removeLast();
-        merged.add(MdSpan('${prev.text}${s.text}', bold: s.bold, italic: s.italic, url: s.url, title: s.title));
+        merged.add(MdSpan('${prev.text}${s.text}', bold: s.bold, italic: s.italic, url: s.url, title: s.title, spoiler: s.spoiler));
       } else {
         merged.add(s);
       }
@@ -257,7 +278,7 @@ class HikkaMarkdown {
         merged.removeAt(0);
       } else {
         final trimmed = first.text.trimLeft();
-        if (trimmed != first.text) merged[0] = MdSpan(trimmed, bold: first.bold, italic: first.italic, url: first.url, title: first.title);
+        if (trimmed != first.text) merged[0] = MdSpan(trimmed, bold: first.bold, italic: first.italic, url: first.url, title: first.title, spoiler: first.spoiler);
         break;
       }
     }
@@ -267,7 +288,7 @@ class HikkaMarkdown {
         merged.removeLast();
       } else {
         final trimmed = last.text.trimRight();
-        if (trimmed != last.text) merged[merged.length - 1] = MdSpan(trimmed, bold: last.bold, italic: last.italic, url: last.url, title: last.title);
+        if (trimmed != last.text) merged[merged.length - 1] = MdSpan(trimmed, bold: last.bold, italic: last.italic, url: last.url, title: last.title, spoiler: last.spoiler);
         break;
       }
     }
@@ -278,7 +299,7 @@ class HikkaMarkdown {
       var text = s.text;
       if (i + 1 < merged.length && merged[i + 1].isBreak) text = text.trimRight();
       if (i > 0 && merged[i - 1].isBreak) text = text.trimLeft();
-      if (text != s.text) merged[i] = MdSpan(text, bold: s.bold, italic: s.italic, url: s.url, title: s.title);
+      if (text != s.text) merged[i] = MdSpan(text, bold: s.bold, italic: s.italic, url: s.url, title: s.title, spoiler: s.spoiler);
     }
     merged.removeWhere((s) => s.text.isEmpty);
     return merged;
@@ -336,11 +357,11 @@ class HikkaMarkdown {
     return ch == null ? null : (ch, m.end);
   }
 
-  static void _inline(String s, int start, int end, bool bold, bool italic, String? url, String? title, List<MdSpan> out) {
+  static void _inline(String s, int start, int end, bool bold, bool italic, String? url, String? title, List<MdSpan> out, {int spoiler = 0}) {
     final buf = StringBuffer();
     void flush() {
       if (buf.isEmpty) return;
-      out.add(MdSpan(buf.toString(), bold: bold, italic: italic, url: url, title: title));
+      out.add(MdSpan(buf.toString(), bold: bold, italic: italic, url: url, title: title, spoiler: spoiler));
       buf.clear();
     }
 
@@ -358,7 +379,7 @@ class HikkaMarkdown {
         }
         if (n == 0x0a) {
           flush();
-          out.add(MdSpan('\n', bold: bold, italic: italic, url: url, title: title));
+          out.add(MdSpan('\n', bold: bold, italic: italic, url: url, title: title, spoiler: spoiler));
           i += 2;
           continue;
         }
@@ -367,7 +388,7 @@ class HikkaMarkdown {
       // Line break
       if (c == 0x0a) {
         flush();
-        out.add(MdSpan('\n', bold: bold, italic: italic, url: url, title: title));
+        out.add(MdSpan('\n', bold: bold, italic: italic, url: url, title: title, spoiler: spoiler));
         i++;
         continue;
       }
@@ -388,8 +409,8 @@ class HikkaMarkdown {
         if (link != null) {
           flush();
           final inner = <MdSpan>[];
-          _inline(s, link.textStart, link.textEnd, bold, italic, link.url, link.title, inner);
-          if (inner.isEmpty) inner.add(MdSpan(link.url, bold: bold, italic: italic, url: link.url, title: link.title));
+          _inline(s, link.textStart, link.textEnd, bold, italic, link.url, link.title, inner, spoiler: spoiler);
+          if (inner.isEmpty) inner.add(MdSpan(link.url, bold: bold, italic: italic, url: link.url, title: link.title, spoiler: spoiler));
           out.addAll(inner);
           i = link.next;
           continue;
@@ -403,7 +424,7 @@ class HikkaMarkdown {
           final inner = s.substring(i + 1, close);
           if (RegExp(r'^https?://\S+$').hasMatch(inner)) {
             flush();
-            out.add(MdSpan(inner, bold: bold, italic: italic, url: inner));
+            out.add(MdSpan(inner, bold: bold, italic: italic, url: inner, spoiler: spoiler));
             i = close + 1;
             continue;
           }
@@ -426,8 +447,37 @@ class HikkaMarkdown {
         if (j - i > 8) {
           flush();
           final target = s.substring(i, j);
-          out.add(MdSpan(target, bold: bold, italic: italic, url: target));
+          out.add(MdSpan(target, bold: bold, italic: italic, url: target, spoiler: spoiler));
           i = j;
+          continue;
+        }
+      }
+
+      // Hikka's inline spoiler: :spoiler[text] (brackets inside are counted; unclosed — text)
+      if (c == 0x3a /* : */ && spoiler == 0 && s.startsWith(':spoiler[', i) && i + 9 <= end) {
+        var depth = 1;
+        var j = i + 9;
+        while (j < end && depth > 0) {
+          final cj = s.codeUnitAt(j);
+          if (cj == 0x5b) depth++;
+          if (cj == 0x5d) depth--;
+          if (depth > 0) j++;
+        }
+        if (depth == 0 && j > i + 9) {
+          flush();
+          _inline(s, i + 9, j, bold, italic, url, title, out, spoiler: ++_spoilers);
+          i = j + 1;
+          continue;
+        }
+      }
+
+      // Inline spoiler: ||text|| (not inside another one; an unclosed «||» stays text)
+      if (c == 0x7c /* | */ && spoiler == 0 && i + 1 < end && s.codeUnitAt(i + 1) == 0x7c) {
+        final close = s.indexOf('||', i + 2);
+        if (close > i + 2 && close + 2 <= end) {
+          flush();
+          _inline(s, i + 2, close, bold, italic, url, title, out, spoiler: ++_spoilers);
+          i = close + 2;
           continue;
         }
       }
@@ -437,7 +487,7 @@ class HikkaMarkdown {
         final emphasis = _parseEmphasis(s, i, end, c);
         if (emphasis != null) {
           flush();
-          _inline(s, i + emphasis.count, emphasis.closeAt, bold || emphasis.count >= 2, italic || emphasis.count == 1 || emphasis.count == 3, url, title, out);
+          _inline(s, i + emphasis.count, emphasis.closeAt, bold || emphasis.count >= 2, italic || emphasis.count == 1 || emphasis.count == 3, url, title, out, spoiler: spoiler);
           i = emphasis.closeAt + emphasis.count;
           continue;
         }

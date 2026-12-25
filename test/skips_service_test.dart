@@ -68,8 +68,8 @@ int epOf(String url) => int.parse(RegExp(r'e(\d+)').allMatches(url).last.group(1
 class Fx {
   /// [bases]: AniSkip knows the title; [mobile]: listening may spend mobile data; [plain]: episodes with neither the
   /// opening nor the ending of the rest; [op]: AniSkip's "op" of every episode (start, end, its version's length)
-  /// instead of the real one
-  Fx({bool listen = true, bool bases = true, this.mobile = true, Set<int> plain = const {}, (double, double, double)? op}) {
+  /// instead of the real one; [edOnly]: AniSkip has only the ending, of a version as long as ours
+  Fx({bool listen = true, bool bases = true, this.mobile = true, Set<int> plain = const {}, (double, double, double)? op, bool edOnly = false}) {
     service = SkipService(
       aniskip: AniSkip(
         persist: false,
@@ -82,10 +82,12 @@ class Fx {
             200,
             jsonEncode({
               'found': true,
-              'results': [
-                {'interval': {'startTime': s, 'endTime': e}, 'skipType': 'op', 'skipId': 'op$n', 'episodeLength': len},
-                {'interval': {'startTime': 1330.0, 'endTime': 1410.0}, 'skipType': 'ed', 'skipId': 'ed$n', 'episodeLength': 1420.0},
-              ],
+              'results': edOnly
+                  ? [{'interval': {'startTime': ours - 115, 'endTime': ours - 45}, 'skipType': 'ed', 'skipId': 'ed$n', 'episodeLength': ours}]
+                  : [
+                      {'interval': {'startTime': s, 'endTime': e}, 'skipType': 'op', 'skipId': 'op$n', 'episodeLength': len},
+                      {'interval': {'startTime': 1330.0, 'endTime': 1410.0}, 'skipType': 'ed', 'skipId': 'ed$n', 'episodeLength': 1420.0},
+                    ],
             }),
           );
         },
@@ -337,6 +339,16 @@ void main() {
     f.service.progress(ours - 100, ours - 20);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(f.decoded, hasLength(4));
+  });
+
+  test('a base with only the ending, of our very length: the start is listened to for the opening all the same', () async {
+    final f = Fx(edOnly: true);
+    addTearDown(f.dispose);
+    await f.service.attach(f.req(1));
+    await f.until(() => f.stamp(ChapterType.opening) != null);
+    expect(f.decoded.map(epOf), [1, 2], reason: 'the start of this episode and of the next');
+    expect(f.stamp(ChapterType.opening)!.start, closeTo(opAt(1) + 8 + SkipService.edgeIn, 0.35));
+    expect(f.stamp(ChapterType.ending), isNotNull, reason: "the base's ending stays");
   });
 
   test('a hand correction moves every episode of the dub; the opening can be marked where it starts', () async {

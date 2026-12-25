@@ -286,6 +286,9 @@ Map<MusicApp, String> linksOf(Object? resources) {
 /// Japanese, Chinese or Korean letters
 final RegExp _cjk = RegExp(r'[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uFF00-\uFFEF]');
 
+/// Whether [s] has Japanese, Chinese or Korean letters
+bool hasCjk(String s) => _cjk.hasMatch(s);
+
 /// "Yuusha (勇者)" → ("Yuusha", "勇者"), "勇者 (Yuusha)" the same; brackets of the same script stay in the title
 (String, String?) splitNative(String raw) {
   final s = raw.trim();
@@ -359,31 +362,62 @@ List<ThemeSong> songsOfMal(Object? json) {
 
 // ── Hikka ───────────────────────────────────────────────────────────────────
 
+/// One of Hikka's songs of a title as it is listed (its number kept); null: no title, or not an opening / ending
+ThemeSong? songOfHikka(HikkaOst o) {
+  final kind = switch (o.type) { 'opening' => SongKind.op, 'ending' => SongKind.ed, _ => null };
+  final raw = (o.title ?? '').trim();
+  if (kind == null || raw.isEmpty) return null;
+  final (title, native) = splitNative(raw);
+  final author = (o.author ?? '').trim();
+  final spotify = o.spotify;
+  return ThemeSong(
+    kind: kind,
+    title: title,
+    native: native,
+    sequence: o.index,
+    artists: author.isEmpty ? const [] : [author],
+    links: spotify != null && musicAppOf(spotify) == MusicApp.spotify ? {MusicApp.spotify: spotify} : const {},
+  );
+}
+
 /// Hikka's songs of a title (its `ost`: «Yuusha (勇者)» by YOASOBI, opening 1, a Spotify link). Hikka does not say
 /// which episodes they play in, and cuts the artist to the first word («Tommy» for Tommy heavenly⁶)
 List<ThemeSong> songsOfHikka(List<HikkaOst> ost) {
-  final out = <ThemeSong>[];
-  for (final o in ost) {
-    final kind = switch (o.type) { 'opening' => SongKind.op, 'ending' => SongKind.ed, _ => null };
-    final raw = (o.title ?? '').trim();
-    if (kind == null || raw.isEmpty) continue;
-    final (title, native) = splitNative(raw);
-    final author = (o.author ?? '').trim();
-    final spotify = o.spotify;
-    out.add(ThemeSong(
-      kind: kind,
-      title: title,
-      native: native,
-      sequence: o.index,
-      artists: author.isEmpty ? const [] : [author],
-      links: spotify != null && musicAppOf(spotify) == MusicApp.spotify ? {MusicApp.spotify: spotify} : const {},
-    ));
-  }
+  final out = [for (final o in ost) if (songOfHikka(o) case final s?) s];
   // A title's only opening has no number (as AnimeThemes writes it)
   return [
     for (final s in out)
       if (s.sequence == 1 && out.where((x) => x.kind == s.kind).length == 1) s.copyWith(sequence: 0) else s,
   ];
+}
+
+/// Hikka's song [h] (one of [all], its list) with what AnimeThemes and MyAnimeList ([other]) know of it: the full
+/// artist names (Hikka cuts them to the first word: «Hikaru» for Hikaru Utada), their original names (ヨルシカ — the
+/// Japanese stores know them so), the original title, links. Its kind, number and Hikka's own links stay
+ThemeSong enrichHikkaSong(ThemeSong h, List<ThemeSong> all, List<ThemeSong> other) {
+  final found = [for (final o in other) if (o.kind == h.kind && _sameTitle(h, o)) o];
+  if (found.isEmpty) return h;
+  // Namesakes (Made in Abyss' ED 2 and ED 3, one song by other singers): by the number, else by the artist
+  var twins = found.where((o) => h.sequence > 0 && o.sequence == h.sequence).toList();
+  if (twins.isEmpty) twins = found.where((o) => _sameArtist(h, o)).toList();
+  if (twins.isEmpty) {
+    final namesakes = all.where((b) => b.kind == h.kind && _sameTitle(h, b)).length;
+    if (namesakes > 1) return h;
+    twins = found;
+  }
+  T? first<T>(T? Function(ThemeSong o) of) {
+    for (final o in twins) {
+      if (of(o) case final v?) return v;
+    }
+    return null;
+  }
+
+  return h.copyWith(
+    native: h.native ?? first((o) => o.native),
+    artists: first((o) => o.artists.isEmpty ? null : o.artists),
+    nativeArtists: h.nativeArtists.isEmpty ? first((o) => o.nativeArtists.isEmpty ? null : o.nativeArtists) : null,
+    links: {for (final o in twins.reversed) ...o.links, ...h.links},
+  );
 }
 
 // ── Together ────────────────────────────────────────────────────────────────
@@ -452,31 +486,58 @@ bool _sameArtist(ThemeSong a, ThemeSong b) {
 class SongArt {
   final String? cover;
   final String? appleMusic;
-  const SongArt({this.cover, this.appleMusic});
 
-  Map<String, Object> toJson() => {if (cover != null) 'c': cover!, if (appleMusic != null) 'am': appleMusic!};
-  static SongArt fromJson(Object? raw) => raw is Map ? SongArt(cover: raw['c'] as String?, appleMusic: raw['am'] as String?) : const SongArt();
+  /// The song's video id in YouTube Music (its audio track, «Artist - Topic»): YouTube opens the same
+  final String? youtube;
+  const SongArt({this.cover, this.appleMusic, this.youtube});
+
+  bool get isEmpty => cover == null && appleMusic == null && youtube == null;
+
+  SongArt copyWith({String? cover, String? appleMusic, String? youtube}) =>
+      SongArt(cover: cover ?? this.cover, appleMusic: appleMusic ?? this.appleMusic, youtube: youtube ?? this.youtube);
+
+  Map<String, Object> toJson() => {if (cover != null) 'c': cover!, if (appleMusic != null) 'am': appleMusic!, if (youtube != null) 'yt': youtube!};
+  static SongArt fromJson(Object? raw) =>
+      raw is Map ? SongArt(cover: raw['c'] as String?, appleMusic: raw['am'] as String?, youtube: raw['yt'] as String?) : const SongArt();
 }
 
-String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s\p{P}\p{S}]+', unicode: true), '');
+String _norm(String s) => _romaji(s.toLowerCase()).replaceAll(RegExp(r'[\s\p{P}\p{S}]+', unicode: true), '');
+
+/// Long vowels written one way: «Zetsubō», «Zetsubou», «Zetsubo» are one word
+String _romaji(String s) => s
+    .replaceAll(RegExp('[āâ]'), 'a')
+    .replaceAll(RegExp('[īî]'), 'i')
+    .replaceAll(RegExp('[ūû]'), 'u')
+    .replaceAll(RegExp('[ēê]'), 'e')
+    .replaceAll(RegExp('[ōô]'), 'o')
+    .replaceAll(RegExp('ou|oo'), 'o')
+    .replaceAll('uu', 'u');
 
 /// Versions of a song that are not it: live, instrumental, covers, music boxes…
 final RegExp _notTheSong = RegExp(
-  r'live|instrumental|off vocal|karaoke|tv size|tv ver|cover|piano|acoustic|remix|orgel|music box|inst\.|ライブ|オルゴール|カラオケ|ピアノ',
+  r'live|instrumental|off vocal|karaoke|tv size|tv ver|cover|piano|acoustic|remix|orgel|music box|inst\.|ライブ|オルゴール|カラオケ|ピアノ|カバー|歌ってみた',
   caseSensitive: false,
 );
 
-/// How well a store's track ([track], [artist], [album]) is [song]: null — not it
-int? matchScore(ThemeSong song, {required String track, required String artist, String album = ''}) {
+/// How well a store's track ([track], [artist], [album]) is [song]: null — not it. A song sung by the title's
+/// characters («リコ(CV:富田美憂)» where MyAnimeList says «Riko (Miyu Tomita)») is told by its original title and the
+/// album naming the title ([works]: its names, メイドインアビス)
+int? matchScore(ThemeSong song, {required String track, required String artist, String album = '', List<String> works = const []}) {
   final a = _norm(artist);
   final ours = [for (final x in [...song.artists, ...song.nativeArtists]) _norm(x)];
-  if (a.isEmpty || !ours.any((o) => o.isNotEmpty && (a == o || a.contains(o) || o.contains(a)))) return null;
+  final sameArtist = a.isNotEmpty && ours.any((o) => o.isNotEmpty && (a == o || a.contains(o) || o.contains(a)));
   final t = _norm(track);
+  if (!sameArtist) {
+    final native = song.native == null ? '' : _norm(song.native!);
+    final al = _norm(album);
+    final named = works.map(_norm).any((w) => w.length >= 3 && al.contains(w));
+    if (a.isEmpty || native.length < 3 || !_cjk.hasMatch(song.native!) || !named || !t.startsWith(native)) return null;
+  }
   final titles = [_norm(song.title), if (song.native != null) _norm(song.native!)]..removeWhere((x) => x.isEmpty);
   final exact = titles.any((x) => t == x);
   final starts = titles.any((x) => t.startsWith(x));
   if (!exact && !starts) return null;
-  var score = exact ? 10 : 5;
+  var score = (exact ? 10 : 5) - (sameArtist ? 0 : 2);
   final ourText = '${song.title} ${song.native ?? ''}';
   if (_notTheSong.hasMatch('$track $album') && !_notTheSong.hasMatch(ourText)) score -= 8;
   if (album.endsWith('- Single') || _norm(album) == t) score += 2;
@@ -484,13 +545,13 @@ int? matchScore(ThemeSong song, {required String track, required String artist, 
 }
 
 /// The song in an iTunes Search answer (`results`: trackName, artistName, collectionName, artworkUrl100, trackViewUrl)
-SongArt? artOfItunes(ThemeSong song, Object? json) {
+SongArt? artOfItunes(ThemeSong song, Object? json, {List<String> works = const []}) {
   if (json is! Map) return null;
   Map? best;
   var top = 0;
   for (final r in (json['results'] as List?) ?? const []) {
     if (r is! Map || (r['kind'] != null && r['kind'] != 'song')) continue;
-    final s = matchScore(song, track: '${r['trackName'] ?? ''}', artist: '${r['artistName'] ?? ''}', album: '${r['collectionName'] ?? ''}');
+    final s = matchScore(song, track: '${r['trackName'] ?? ''}', artist: '${r['artistName'] ?? ''}', album: '${r['collectionName'] ?? ''}', works: works);
     if (s != null && s > top) {
       top = s;
       best = r;
@@ -503,7 +564,7 @@ SongArt? artOfItunes(ThemeSong song, Object? json) {
 }
 
 /// The song in a Deezer search answer (`data`: title, artist.name, album.title, album.cover_big)
-SongArt? artOfDeezer(ThemeSong song, Object? json) {
+SongArt? artOfDeezer(ThemeSong song, Object? json, {List<String> works = const []}) {
   if (json is! Map) return null;
   Map? best;
   var top = 0;
@@ -511,7 +572,7 @@ SongArt? artOfDeezer(ThemeSong song, Object? json) {
     if (r is! Map) continue;
     final artist = r['artist'] is Map ? '${(r['artist'] as Map)['name'] ?? ''}' : '';
     final album = r['album'] is Map ? r['album'] as Map : const {};
-    final s = matchScore(song, track: '${r['title'] ?? ''}', artist: artist, album: '${album['title'] ?? ''}');
+    final s = matchScore(song, track: '${r['title'] ?? ''}', artist: artist, album: '${album['title'] ?? ''}', works: works);
     if (s != null && s > top) {
       top = s;
       best = album;
@@ -520,6 +581,104 @@ SongArt? artOfDeezer(ThemeSong song, Object? json) {
   if (best == null || top <= 0) return null;
   final cover = (best['cover_big'] ?? best['cover_medium']) as String?;
   return cover == null ? null : SongArt(cover: cover);
+}
+
+// ── YouTube Music (InnerTube, its own web app's API: no key) ───────────────
+
+/// YouTube Music's search, as its web app asks it (POST [ytMusicSearchBody])
+const String ytMusicSearch = 'https://music.youtube.com/youtubei/v1/search?prettyPrint=false';
+
+/// A search for [query]; [params] — a filter (`ytMusicSongsParams`: «Songs», as the answer itself offers it)
+String ytMusicSearchBody(String query, {String? params}) => jsonEncode({
+      'context': {
+        'client': {'clientName': 'WEB_REMIX', 'clientVersion': '1.20261213.16.00', 'hl': 'en'},
+      },
+      'query': query,
+      if (params != null) 'params': params,
+    });
+
+/// The «Songs» filter a search answer offers (its chip's `params`); null: none (YouTube Music offers no songs there —
+/// so from a datacenter's address)
+String? ytMusicSongsParams(Object? json) {
+  for (final chip in _ytFind(json, 'chipCloudChipRenderer')) {
+    final text = _at(chip, ['text', 'runs']);
+    final label = text is List ? text.map((r) => r is Map ? '${r['text']}' : '').join() : '';
+    final params = _at(chip, ['navigationEndpoint', 'searchEndpoint', 'params']);
+    if (label.trim().toLowerCase() == 'songs' && params is String && params.isNotEmpty) return Uri.decodeComponent(params);
+  }
+  return null;
+}
+
+/// How many audio tracks a search answer has (for the log)
+int ytMusicTracks(Object? json) => _ytItems(json).where((i) => _ytType(i) == 'MUSIC_VIDEO_TYPE_ATV').length;
+
+String? _ytType(Map item) {
+  final cols = item['flexColumns'];
+  if (cols is! List || cols.isEmpty) return null;
+  final title = _ytRuns(cols[0]);
+  if (title.isEmpty) return null;
+  return _at(title.first, ['navigationEndpoint', 'watchEndpoint', 'watchEndpointMusicSupportedConfigs', 'watchEndpointMusicConfig', 'musicVideoType']) as String?;
+}
+
+/// The song in YouTube Music's search answer: only audio tracks (`MUSIC_VIDEO_TYPE_ATV`, a square album cover) — not
+/// videos people uploaded, not music videos (a frame, not a cover); by the artist and title as the stores
+SongArt? artOfYtMusic(ThemeSong song, Object? json, {List<String> works = const []}) {
+  SongArt? best;
+  var top = 0;
+  for (final item in _ytItems(json)) {
+    final cols = item['flexColumns'];
+    if (cols is! List || cols.length < 2) continue;
+    final title = _ytRuns(cols[0]);
+    final sub = _ytRuns(cols[1]);
+    if (title.isEmpty) continue;
+    final watch = _at(title.first, ['navigationEndpoint', 'watchEndpoint']);
+    final id = (watch is Map ? watch['videoId'] : null) ?? _at(item, ['playlistItemData', 'videoId']);
+    final type = _at(watch, ['watchEndpointMusicSupportedConfigs', 'watchEndpointMusicConfig', 'musicVideoType']);
+    if (id is! String || type != 'MUSIC_VIDEO_TYPE_ATV') continue;
+    String? pageOf(Map r) => _at(r, ['navigationEndpoint', 'browseEndpoint', 'browseEndpointContextSupportedConfigs', 'browseEndpointContextMusicConfig', 'pageType']) as String?;
+    final artists = [for (final r in sub) if (pageOf(r) == 'MUSIC_PAGE_TYPE_ARTIST') '${r['text']}'];
+    final album = [for (final r in sub) if (pageOf(r) == 'MUSIC_PAGE_TYPE_ALBUM') '${r['text']}'].firstOrNull ?? '';
+    // An artist without a page of their own: the text before the album
+    final artist = artists.isNotEmpty
+        ? artists.join(', ')
+        : sub.map((r) => '${r['text']}').where((t) => t.trim() != '•' && t != 'Song' && t != album).firstOrNull ?? '';
+    final s = matchScore(song, track: title.map((r) => '${r['text']}').join(), artist: artist, album: album, works: works);
+    if (s == null || s <= top) continue;
+    top = s;
+    final thumbs = _at(item, ['thumbnail', 'musicThumbnailRenderer', 'thumbnail', 'thumbnails']);
+    final url = thumbs is List && thumbs.isNotEmpty && thumbs.last is Map ? (thumbs.last as Map)['url'] as String? : null;
+    best = SongArt(cover: url?.replaceAll(RegExp(r'=w\d+-h\d+'), '=w544-h544'), youtube: id);
+  }
+  return best;
+}
+
+List<Map> _ytRuns(Object? col) {
+  final runs = _at(col, ['musicResponsiveListItemFlexColumnRenderer', 'text', 'runs']);
+  return [for (final r in runs is List ? runs : const []) if (r is Map) r];
+}
+
+Iterable<Map> _ytItems(Object? o) => _ytFind(o, 'musicResponsiveListItemRenderer');
+
+Iterable<Map> _ytFind(Object? o, String key) sync* {
+  if (o is Map) {
+    final item = o[key];
+    if (item is Map) yield item;
+    for (final v in o.values) {
+      yield* _ytFind(v, key);
+    }
+  } else if (o is List) {
+    for (final v in o) {
+      yield* _ytFind(v, key);
+    }
+  }
+}
+
+Object? _at(Object? o, List<String> path) {
+  for (final k in path) {
+    if (o is! Map) return null;
+    o = o[k];
+  }
+  return o;
 }
 
 /// The track id in an Apple Music link (`…/album/x/123?i=456` → 456, `…/song/x/456` → 456)

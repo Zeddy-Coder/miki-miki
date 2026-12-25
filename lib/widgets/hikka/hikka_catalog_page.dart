@@ -14,6 +14,7 @@ import '../line_icons.dart';
 import '../mobile_sheet.dart';
 import 'hikka_cards.dart';
 import 'hikka_common.dart';
+import 'moon_extras.dart';
 import 'hikka_filter_sheet.dart';
 import 'hikka_page_kit.dart';
 import '../app_hover.dart';
@@ -227,6 +228,11 @@ class _HikkaCatalogPageState extends State<HikkaCatalogPage> {
                 controller: _scroll,
                 bottomInset: widget.bottomInset,
                 emptyText: 'Нічого не знайдено. Змініть запит або фільтри',
+                // MoonAnime's own titles: a shelf, or what the query finds there
+                header: ListenableBuilder(
+                  listenable: _search,
+                  builder: (context, _) => MoonCatalogHeader(scale: scale, pad: pad, query: _search.text),
+                ),
                 itemBuilder: (context, a) => HikkaAnimeCard(anime: a, scale: scale),
               ),
         ),

@@ -9,9 +9,11 @@ import '../models/source_models.dart';
 import 'downloads/download_manager.dart';
 import 'episode_check.dart';
 import 'hikka_prefs.dart';
+import 'moon_catalog.dart';
 import 'network_status.dart';
 import 'source_registry.dart';
 import 'sources/anime_source.dart';
+import 'sources/extractors.dart';
 import 'sources/source_http.dart';
 import 'sources/title_match.dart';
 import 'sources/ua/mikai_source.dart';
@@ -184,7 +186,7 @@ class WatchService {
 
   static WatchService instance = WatchService();
 
-  static String keyOf(HikkaAnime a) => 'hikka:${a.slug}';
+  static String keyOf(HikkaAnime a) => a.isMoon ? 'moon:${moonIdOf(a.slug)}' : 'hikka:${a.slug}';
 
   static HikkaEpisodeInfo infoOf(HikkaAnime a) => HikkaEpisodeInfo(
         released: a.episodesReleased,
@@ -215,7 +217,8 @@ class WatchService {
 
   /// Starts the search in enabled sources. Returns at once; the summary fills up and `WatchLoad` notifies.
   WatchLoad start(HikkaAnime a, {bool searchOthers = true}) {
-    final sources = registry.enabled;
+    // A MoonAnime title is played by MoonAnime alone
+    final sources = a.isMoon ? <AnimeSource>[registry.moon] : registry.enabled;
     final load = WatchLoad(animeKey: keyOf(a), hikka: infoOf(a), order: registry.all, store: store);
     for (final s in sources) {
       final isMikai = s is MikaiSource;
@@ -232,6 +235,8 @@ class WatchService {
         try {
           if (s is MikaiSource) {
             await _runMikai(load, s, a);
+          } else if (s is MoonSource) {
+            load._done(s.id, offer: await offerFor(s, SAnime(url: '${moonIdOf(a.slug)}', title: a.title(HikkaPrefs.instance.titleLang))));
           } else {
             final offer = await searchOffer(s, a);
             load._done(s.id, offer: offer);
@@ -263,6 +268,9 @@ class WatchService {
       load._done(m.id);
       return;
     }
+    // MoonAnime's episodes of the same title, asked at once: what a dub put there beyond Mikai's (specials at the end of
+    // the season) joins its group. Optional: a slow or missing answer leaves Mikai's alone
+    final moon = a.malId > 0 && moonExtras ? registry.moon.catalog().byMal(a.malId).timeout(const Duration(seconds: 8), onTimeout: () => null).catchError((_) => null) : Future<MoonTitle?>.value(null);
     final p = await m.player(anime);
     final groups = <WatchGroup>[];
     for (final rel in p.releases) {
@@ -278,6 +286,12 @@ class WatchService {
         updatedAt: rel.updatedAt,
       ));
     }
+    final extra = await moon;
+    if (extra != null) {
+      for (int i = 0; i < groups.length; i++) {
+        groups[i] = withMoonEpisodes(groups[i], extra);
+      }
+    }
     // order: team priority, dubs first, more episodes first, alphabetically
     final sorted = sortGroups(groups, priority: StorageService.getWatchTeamPriority(), fullFirst: StorageService.getPreferFullDub(), limit: (load.hikka.total ?? 0) > 0 ? load.hikka.total : null);
     load._done(
@@ -286,6 +300,40 @@ class WatchService {
       licensed: p.licensed,
       license: p.license,
     );
+  }
+
+  /// Off in tests that give no MoonAnime answers
+  static bool moonExtras = true;
+
+  /// A dub's name to compare across sites: case, spaces and marks aside («Glass Moon» = «GlassMoon»)
+  static String teamKey(String s) => s.toLowerCase().replaceAll(RegExp(r'\(суб\.\)'), '').replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+
+  /// [g] with the episodes MoonAnime has of the same dub (by name, dub or subtitles alike, one season) that [g] lacks:
+  /// specials a team uploaded as 23 and 24 of a 22-episode season. Played by MoonAnime's player, as Mikai's own are
+  static WatchGroup withMoonEpisodes(WatchGroup g, MoonTitle t) {
+    final names = {teamKey(g.teamLabel), for (final x in g.teams) teamKey(x.name)}..remove('');
+    final seasons = {for (final v in t.videos) v.season};
+    if (names.isEmpty || seasons.length > 1) return g;
+    final have = {for (final e in g.episodes) if (e.number != null) e.number!.round()};
+    final mine = [for (final v in t.videos) if (v.sub == g.isSub && v.episode > 0 && names.contains(teamKey(v.studio))) v]..sort((a, b) => a.episode.compareTo(b.episode));
+    // Only as many as MoonAnime has more: the same episodes numbered apart (Mikai 0–14, MoonAnime 1–15 in «Пройдисвіти»)
+    // are not new ones, and the extras are the last of MoonAnime's
+    final more = mine.length - g.episodes.length;
+    if (more <= 0) return g;
+    final add = [
+      for (final v in mine.sublist(mine.length - more))
+        if (!have.contains(v.episode))
+          SEpisode(
+            url: v.playerUrl,
+            name: 'Серія ${v.episode}',
+            number: v.episode.toDouble(),
+            voice: g.label,
+            data: encodeEmbeds([EmbedLink('moon', v.playerUrl)], extra: {if (v.title != null) 't': v.title, 'm': 1}),
+          ),
+    ];
+    if (add.isEmpty) return g;
+    final eps = [...g.episodes, ...add]..sort((a, b) => (a.number ?? 0).compareTo(b.number ?? 0));
+    return WatchGroup(id: g.id, sourceId: g.sourceId, label: g.label, isSub: g.isSub, teams: g.teams, episodes: eps, updatedAt: g.updatedAt);
   }
 
   /// Looks for the title on the site by Hikka titles (or takes a remembered match) and gathers its episodes

@@ -27,6 +27,8 @@ import 'hikka_home_page.dart';
 import 'hikka_lists_page.dart';
 import 'hikka_profile_page.dart';
 import 'hikka_user_profile.dart';
+import '../miki/miki_media_ui.dart';
+import '../miki/miki_people_page.dart';
 import '../app_hover.dart';
 
 /// Hikka-based app content: four main tabs ("Головна", "Огляд", "Списки", "Профіль"; the bottom navigation
@@ -47,6 +49,9 @@ class HikkaHub extends StatefulWidget {
   /// Contents of the "Налаштування" tab (phone in portrait)
   final WidgetBuilder? settingsBuilder;
 
+  /// The app's side menu holds "Завантаження" and "Налаштування" (PC, wide screens): "Профіль" does not repeat them
+  final bool appInSidebar;
+
   const HikkaHub({
     super.key,
     required this.scale,
@@ -54,6 +59,7 @@ class HikkaHub extends StatefulWidget {
     required this.localLibraryBuilder,
     this.settingsBuilder,
     this.bottomInset = 0,
+    this.appInSidebar = false,
   });
 
   @override
@@ -87,7 +93,7 @@ class _HikkaHubState extends State<HikkaHub> {
 
   double get _scale => widget.scale;
 
-  Object get _rootKey => (_scale, widget.bottomInset, _refresh, _prefsTick, _themeTick);
+  Object get _rootKey => (_scale, widget.bottomInset, _refresh, _prefsTick, _themeTick, widget.appInSidebar);
 
   @override
   void initState() {
@@ -179,7 +185,11 @@ class _HikkaHubState extends State<HikkaHub> {
         HikkaRouteKind.animeCharacters => 'Персонажі',
         HikkaRouteKind.collection => 'Колекція',
         HikkaRouteKind.article => 'Стаття',
-        HikkaRouteKind.user => 'Користувач',
+        HikkaRouteKind.user || HikkaRouteKind.mikiUser => 'Користувач',
+        HikkaRouteKind.mikiPeople => 'Користувачі',
+        HikkaRouteKind.mikiSearch => 'Пошук користувачів',
+        HikkaRouteKind.mikiMedia => 'Стікери й ґіфки',
+        HikkaRouteKind.mikiEdit => 'Редагування профілю',
         HikkaRouteKind.notifications => 'Сповіщення',
         HikkaRouteKind.localLibrary => 'Локальна медіатека',
         HikkaRouteKind.settings => 'Налаштування',
@@ -196,6 +206,11 @@ class _HikkaHubState extends State<HikkaHub> {
         HikkaRouteKind.collection => 'https://hikka.io/collections/${Uri.encodeComponent(r.slug)}',
         HikkaRouteKind.article => 'https://hikka.io/articles/${Uri.encodeComponent(r.slug)}',
         HikkaRouteKind.user => 'https://hikka.io/u/${Uri.encodeComponent(r.slug)}',
+        HikkaRouteKind.mikiUser ||
+        HikkaRouteKind.mikiPeople ||
+        HikkaRouteKind.mikiSearch ||
+        HikkaRouteKind.mikiMedia ||
+        HikkaRouteKind.mikiEdit ||
         HikkaRouteKind.localLibrary ||
         HikkaRouteKind.settings ||
         HikkaRouteKind.notifications ||
@@ -208,7 +223,7 @@ class _HikkaHubState extends State<HikkaHub> {
 
   /// Pages of the app itself (no Hikka data to refresh): an ordinary "Back" row that does not hide on scrolling
   static bool _local(HikkaRoute r) => switch (r.kind) {
-        HikkaRouteKind.localLibrary || HikkaRouteKind.settings || HikkaRouteKind.admin || HikkaRouteKind.downloads || HikkaRouteKind.downloadShelf => true,
+        HikkaRouteKind.localLibrary || HikkaRouteKind.settings || HikkaRouteKind.admin || HikkaRouteKind.downloads || HikkaRouteKind.downloadShelf || HikkaRouteKind.mikiEdit || HikkaRouteKind.mikiSearch || HikkaRouteKind.mikiMedia => true,
         _ => false,
       };
 
@@ -282,6 +297,7 @@ class _HikkaHubState extends State<HikkaHub> {
           refreshToken: _refresh,
           onRefresh: _pullRefresh,
           onOpenSettings: _openSettings,
+          appInSidebar: widget.appInSidebar,
         ),
     };
   }
@@ -314,6 +330,11 @@ class _HikkaHubState extends State<HikkaHub> {
       HikkaRouteKind.collection => HikkaCollectionPage(route: r, scale: scale, bottomInset: inset),
       HikkaRouteKind.article => HikkaArticlePage(route: r, scale: scale, bottomInset: inset),
       HikkaRouteKind.user => HikkaUserPage(route: r, scale: scale, bottomInset: inset),
+      HikkaRouteKind.mikiUser => MikiUserPage(route: r, scale: scale, bottomInset: inset),
+      HikkaRouteKind.mikiPeople => MikiPeoplePage(route: r, scale: scale, bottomInset: inset),
+      HikkaRouteKind.mikiEdit => MikiProfileEditPage(route: r, scale: scale, bottomInset: inset),
+      HikkaRouteKind.mikiSearch => MikiSearchPage(route: r, scale: scale, bottomInset: inset),
+      HikkaRouteKind.mikiMedia => MikiMediaAdminPage(route: r, scale: scale, bottomInset: inset),
       HikkaRouteKind.notifications => HikkaNotificationsPage(route: r, scale: scale, bottomInset: inset),
       HikkaRouteKind.localLibrary => widget.localLibraryBuilder(context),
       HikkaRouteKind.settings => AppLayerClaim(child: widget.settingsBuilder?.call(context) ?? const SizedBox.shrink()),

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/services/backend_client.dart';
 import 'package:miki_miki/services/source_prefs.dart';
@@ -163,5 +165,33 @@ void backendFallbackTests() {
     );
     await expectLater(c.ensureSession(), throwsA(isA<BackendException>()));
     expect(n, 1);
+  });
+
+  // After DoH the TCP connection goes to an address the app found itself; https must still be TLS with the real host
+  // (SNI, certificate). A bare socket sent plain HTTP to port 443: «Broken pipe» on every request (b131 on LTE)
+  test('запит через адресу з DoH: TLS з справжнім іменем хоста', () async {
+    final ctx = SecurityContext()
+      ..useCertificateChain('test/data/tls/cert.pem')
+      ..usePrivateKey('test/data/tls/key.pem');
+    final server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, ctx);
+    String? host;
+    server.listen((r) {
+      host = r.headers.host;
+      r.response
+        ..statusCode = 200
+        ..write('{"ok":true}');
+      r.response.close();
+    });
+    try {
+      final trust = SecurityContext()..setTrustedCertificates('test/data/tls/cert.pem');
+      final (status, body) = await BackendClient.debugRequestVia('https://backend.test:${server.port}/session', '127.0.0.1', context: trust);
+      expect(status, 200);
+      expect(body, '{"ok":true}');
+      expect(host, 'backend.test', reason: 'the request is for the real host, only the address is the found one');
+      // A certificate for another name is refused: the address is replaced, the check is not
+      await expectLater(BackendClient.debugRequestVia('https://other.test:${server.port}/session', '127.0.0.1', context: trust), throwsA(isA<BackendException>()));
+    } finally {
+      await server.close(force: true);
+    }
   });
 }

@@ -31,7 +31,9 @@ class HikkaAuth extends ChangeNotifier {
   static const String webBase = 'https://hikka.io';
 
   /// Permissions we ask for: profile, watch lists, favorites
-  static const List<String> scopes = ['user-details', 'watchlist', 'favourite'];
+  /// `create:comment` / `update:comment`: answering Hikka's comments from the app (a sign-in made before them cannot:
+  /// such a person signs in again)
+  static const List<String> scopes = ['user-details', 'watchlist', 'favourite', 'create:comment', 'update:comment', 'set:vote'];
 
   /// The address to enter in the app settings on hikka.io ("Redirect link")
   static const int loopbackPort = 47615;
@@ -93,6 +95,12 @@ class HikkaAuth extends ChangeNotifier {
   HikkaAuthPhase get phase => _phase;
   String get token => (_data['token'] as String?) ?? '';
   bool get signedIn => token.isNotEmpty && _phase == HikkaAuthPhase.signedIn;
+
+  /// The sign-in may write comments on Hikka (asked for since 1.1.8)
+  /// Whether this sign-in may vote on comments (`set:vote`; sign-ins before it came lack it)
+  bool get canVote => (_data['scopes'] as List?)?.contains('set:vote') ?? false;
+
+  bool get canComment => (_data['scopes'] as List?)?.contains('create:comment') ?? false;
 
   /// Sign-in is in progress (waiting for consent on the site or exchanging the code for a token)
   bool get busy => _phase == HikkaAuthPhase.waiting || _phase == HikkaAuthPhase.exchanging;
@@ -243,6 +251,8 @@ class HikkaAuth extends ChangeNotifier {
     final t = customSecret.isNotEmpty ? await _api.exchangeToken(ref, customSecret) : await _viaBackend(ref);
     if (seq != _exchangeSeq || _phase != HikkaAuthPhase.exchanging) return; // the exchange has already been abandoned (timeout)
     _data['token'] = t.secret;
+    // What this sign-in may do (a sign-in made before a new permission cannot do it: such a person signs in again)
+    _data['scopes'] = scopes;
     _data['expires'] = t.expiration;
     final HikkaMe me;
     try {

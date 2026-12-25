@@ -55,4 +55,27 @@ void main() {
     expect(DeepLinks.handle('miki://open/notifications', nav: nav, updater: updater), isTrue);
     expect(nav.top?.kind, HikkaRouteKind.notifications);
   });
+
+  test('miki://open/watch/<slug>: сторінка тайтлу й серія з моменту в озвучці', () async {
+    final nav = HikkaNav();
+    final asked = <(String, int, Duration?, String?)>[];
+    final was = DeepLinks.playAt;
+    DeepLinks.playAt = (slug, ep, at, team) async {
+      asked.add((slug, ep, at, team));
+      return true;
+    };
+    addTearDown(() => DeepLinks.playAt = was);
+    final link = DeepLinks.watch('shingeki-no-kyojin-1a2b', 6, at: 1337.5, team: 'Рідний Голос');
+    expect(link, startsWith('miki://open/watch/shingeki-no-kyojin-1a2b?ep=6&t=1337.5&team='));
+    expect(DeepLinks.handle(link, nav: nav), isTrue);
+    expect(nav.top?.kind, HikkaRouteKind.anime);
+    expect(nav.top?.slug, 'shingeki-no-kyojin-1a2b');
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, [('shingeki-no-kyojin-1a2b', 6, const Duration(milliseconds: 1337500), 'Рідний Голос')]);
+    // Without a dub, without a time; a bad episode is ignored
+    expect(DeepLinks.handle('miki://open/watch/x?ep=2', nav: nav), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(asked.last, ('x', 2, null, null));
+    expect(DeepLinks.handle('miki://open/watch/x?ep=abc', nav: nav), isFalse);
+  });
 }

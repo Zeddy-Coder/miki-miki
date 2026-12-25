@@ -78,7 +78,7 @@ class _HikkaWatchSectionState extends State<HikkaWatchSection> {
     // Downloaded episodes: marks on the plates, the line under the button; offline the button starts from them
     DownloadManager.instance.addListener(_changed);
     NetworkStatus.instance.addListener(_changed);
-    unawaited(HikkaMyList.instance.entry(widget.anime.slug, refresh: true).then((_) {}, onError: (_) {}));
+    if (!widget.anime.isMoon) unawaited(HikkaMyList.instance.entry(widget.anime.slug, refresh: true).then((_) {}, onError: (_) {}));
   }
 
   /// How many episodes are already watched (more from the app's history and Hikka)

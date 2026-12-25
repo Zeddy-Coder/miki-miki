@@ -335,10 +335,16 @@ class Listened {
 /// opening from the very start, or both: [opLength] (AniSkip's) tells which — about its length is the opening, longer
 /// is the intro and the opening right after it, much shorter is the intro alone; without it, up to 20 s is an intro.
 /// Otherwise the opening is the longest stretch of 20–160 s (its pieces joined: [joinRuns]), the one nearest [opLength]
-/// when it is known
-Listened listenRuns(List<PrintRun> runs, {double? opLength}) {
+/// when it is known; none near it — the longest, when it is a whole song (60 s or more)
+Listened listenRuns(List<PrintRun> runs, {double? opLength, bool exact = false}) {
+  // Pieces split by a short break joined first: a voice over the song (One Piece's dub calls out the title over its
+  // opening) cut the stretch from the start short, and the cut-off intro passed for the whole opening
+  final all = joinRuns(runs);
+  // The base's opening length is a hint only when it is a song's: AniSkip had a 12 s «opening» (a dub's card) on Wonder
+  // Egg Priority 1, and the listener marked that card the opening of the next episode too
+  final hint = opLength != null && opLength >= 30 && opLength <= 160 ? opLength : null;
   PrintRun? prefix;
-  for (final r in runs) {
+  for (final r in all) {
     if (r.aStart <= 1.0 && r.bStart <= 1.0 && (r.aStart - r.bStart).abs() <= 0.5) {
       prefix = r;
       break;
@@ -346,8 +352,11 @@ Listened listenRuns(List<PrintRun> runs, {double? opLength}) {
   }
   double? intro;
   PrintRun? opening;
+  // Both episodes alike from the start for longer than any song (a replay of the last episode, a shared cold open; How to
+  // Raise a Boring Girlfriend 13 shared 7 minutes): not an opening, and where in it the song is can't be told
+  if (prefix != null && prefix.length > 160) prefix = null;
   if (prefix != null) {
-    final op = opLength;
+    final op = hint;
     final diff = op == null ? null : prefix.length - op;
     if (diff != null && diff.abs() <= 3) {
       opening = prefix;
@@ -356,20 +365,38 @@ Listened listenRuns(List<PrintRun> runs, {double? opLength}) {
       opening = PrintRun(prefix.aStart + diff, prefix.bStart + diff, op!, prefix.ber);
     } else if (prefix.length <= (op == null ? 20 : 45)) {
       intro = prefix.aEnd;
-    } else {
+    } else if (exact && op != null && diff! < 0 && prefix.length >= op / 2) {
+      // The song's own length: both start with it, its last bars differ (a dub's card, the next episode's preview over
+      // them) — it runs its length from the start
+      opening = PrintRun(prefix.aStart, prefix.bStart, op, prefix.ber);
+    } else if (!exact) {
       opening = prefix;
     }
   }
   if (opening == null) {
     final candidates = [
-      for (final r in joinRuns([for (final r in runs) if (r != prefix) r]))
-        if (r.length >= 20 && r.length <= 160) r,
+      for (final r in all)
+        if (r != prefix && r.length >= 20 && r.length <= 160) r,
     ];
     if (candidates.isNotEmpty) {
-      final op = opLength;
+      final op = hint;
       candidates.sort((x, y) => op == null ? y.length.compareTo(x.length) : (x.length - op).abs().compareTo((y.length - op).abs()));
       final best = candidates.first;
-      if (op == null || (best.length - op).abs() <= 12) opening = best;
+      // The song's own length (AnimeThemes): the stretch within 6 s of it, or none; the base's: within 12 s, or a whole
+      // song's length both share
+      if (op == null || (best.length - op).abs() <= (exact ? 6 : 12)) {
+        opening = best;
+      } else if (exact) {
+        // Shorter than the song, at least half of it: its start is the song's, its end cut by a difference over the last
+        // bars (a dub's card, a preview, a voice) — the opening runs the song's length from that start
+        final part = candidates.where((r) => r.length < op && r.length >= op / 2).fold<PrintRun?>(null, (b, r) => b == null || r.length > b.length ? r : b);
+        if (part != null) opening = PrintRun(part.aStart, part.bStart, op, part.ber);
+      } else {
+        // The hint is the base's, and bases are wrong at times (an opening of 67 s marked where the song runs 89):
+        // a whole song's length both episodes share is the opening still
+        final longest = candidates.reduce((x, y) => y.length > x.length ? y : x);
+        if (longest.length >= 60) opening = longest;
+      }
     }
   }
   if (intro != null && intro < 1.5) intro = null;

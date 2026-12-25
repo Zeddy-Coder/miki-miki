@@ -71,6 +71,70 @@ TextStyle hikkaStyle(
 
 // ── Images ───────────────────────────────────────────────────────────────
 
+/// The name a person or a character without a picture is shown by, as on Hikka: the original one (加藤 壮, 차 명준),
+/// else the Latin one; null — neither is known
+String? originalName(String? native, String? latin) {
+  for (final name in [native, latin]) {
+    final s = (name ?? '').trim();
+    if (s.isNotEmpty) return s;
+  }
+  return null;
+}
+
+/// The big sign of [name]: its first character (加 of 加藤 壮, F of Frieren)
+String nameSign(String name) => name.trim().characters.first.toUpperCase();
+
+/// The plate of one without a picture, as Hikka draws it: the first sign of the original name large in the middle,
+/// the whole name small at the bottom (when the plate is big enough to read it)
+class HikkaNameGlyph extends StatelessWidget {
+  final String name;
+  const HikkaNameGlyph({super.key, required this.name});
+
+  /// The sign's face is built in (Noto Serif JP / KR with every ideograph and Hangul syllable, `assets/fonts`), the same on every
+  /// device, for Japanese, Chinese and Korean names alike
+  static const List<String> _serif = ['NotoSerifKR', 'Noto Serif CJK JP', 'Yu Mincho', 'MS Mincho', 'serif'];
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, c) {
+          final w = c.maxWidth.isFinite ? c.maxWidth : 120.0;
+          final color = uiTheme.textMuted.withValues(alpha: 0.85);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(
+                child: Text(
+                  nameSign(name),
+                  maxLines: 1,
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(fontFamily: 'NotoSerifJP', fontFamilyFallback: _serif, fontSize: w * 0.36, height: 1, color: color),
+                ),
+              ),
+              if (w >= 90 && c.maxHeight >= 90)
+                Positioned(
+                  left: w * 0.08,
+                  right: w * 0.08,
+                  bottom: w * 0.06,
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      fontFamily: 'Arial',
+                      fontFamilyFallback: const ['Noto Sans CJK JP', 'Malgun Gothic', 'Yu Gothic', 'Noto Serif CJK JP'],
+                      fontSize: (w * 0.065).clamp(9.0, 15.0),
+                      color: uiTheme.textMuted.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+}
+
 /// A poster / portrait from disk or network: a placeholder underneath, the image fades in smoothly,
 /// the request goes for a downscaled copy matching the element's width.
 class HikkaPoster extends StatelessWidget {
@@ -92,6 +156,9 @@ class HikkaPoster extends StatelessWidget {
   /// How much the picture grows while the card it lies in is hovered ([AppHover]; a wide banner wants less)
   final double hoverZoom;
 
+  /// Without a picture (or while it loads): this name ([originalName]) by its first sign instead of [icon]
+  final String? glyph;
+
   const HikkaPoster({
     super.key,
     required this.url,
@@ -105,6 +172,7 @@ class HikkaPoster extends StatelessWidget {
     this.alignment = Alignment.topCenter,
     this.border = true,
     this.hoverZoom = 1.05,
+    this.glyph,
   });
 
   @override
@@ -125,7 +193,9 @@ class HikkaPoster extends StatelessWidget {
     final r = uiTheme.borderRadius(radius * scale);
     final placeholder = ColoredBox(
       color: uiTheme.bgElevated,
-      child: Center(child: Icon(icon, size: 26 * scale, color: uiTheme.textDarkMuted.withValues(alpha: 0.6), weight: 300)),
+      child: glyph != null
+          ? HikkaNameGlyph(name: glyph!)
+          : Center(child: Icon(icon, size: 26 * scale, color: uiTheme.textDarkMuted.withValues(alpha: 0.6), weight: 300)),
     );
     final Widget picture = src == null
         ? placeholder
@@ -177,7 +247,10 @@ class HikkaAvatar extends StatelessWidget {
   final double size;
   final double scale;
 
-  const HikkaAvatar({super.key, required this.url, required this.size, required this.scale});
+  /// The name ([originalName]) of one without a photo: its first sign instead of the person glyph
+  final String? glyph;
+
+  const HikkaAvatar({super.key, required this.url, required this.size, required this.scale, this.glyph});
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
@@ -186,9 +259,11 @@ class HikkaAvatar extends StatelessWidget {
           child: url == null || url!.isEmpty
               ? ColoredBox(
                   color: AppTones.plate,
-                  child: Center(child: LineIconView(LineIcon.person, size: size * 0.46, color: AppTones.chevron)),
+                  child: glyph != null
+                      ? HikkaNameGlyph(name: glyph!)
+                      : Center(child: LineIconView(LineIcon.person, size: size * 0.46, color: AppTones.chevron)),
                 )
-              : HikkaPoster(url: url, scale: scale, aspect: 1, radius: 0, border: false, icon: Symbols.person_rounded),
+              : HikkaPoster(url: url, scale: scale, aspect: 1, radius: 0, border: false, icon: Symbols.person_rounded, glyph: glyph),
         ),
       );
 }

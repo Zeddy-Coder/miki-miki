@@ -15,6 +15,8 @@ import '../services/remote_driver.dart';
 import '../services/sources/episode_naming.dart' show siteEpisodeTitle;
 import '../services/ui_theme_service.dart';
 import '../services/watch_models.dart';
+import '../services/moon_catalog.dart' show MoonSource;
+import '../services/sources/extractors.dart' show hosterLabel;
 import '../utils/formatters.dart';
 import '../utils/platform_info.dart';
 import 'app_animation_kit.dart';
@@ -365,7 +367,7 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
       if (qualities.length > 1 && d.video != null)
         _chip(key: const ValueKey('watch-quality'), icon: LineIcon.hd, label: SettingsDrawer.qualityLabel(d.video!), onTap: () => _open(_Page.quality)),
       if (hosters.isNotEmpty)
-        _chip(key: const ValueKey('watch-player'), icon: LineIcon.monitor, label: res!.hoster, onTap: hosters.length > 1 ? () => _open(_Page.player) : null),
+        _chip(key: const ValueKey('watch-player'), icon: LineIcon.monitor, label: hosterLabel(res!.hoster), onTap: hosters.length > 1 ? () => _open(_Page.player) : null),
     ];
     if (chips.isEmpty) return const SizedBox.shrink();
     // On a phone each plate catches a 48 dp finger around itself: the bar's own padding is that much less
@@ -494,6 +496,13 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Whose the episodes are: MoonAnime's, said plainly (asked by its owner)
+                if (g?.sourceId == MoonSource.sourceId || (d.stream?.hoster.toLowerCase() == 'moon'))
+                  Padding(
+                    key: const ValueKey('watch-credit'),
+                    padding: EdgeInsets.fromLTRB(_pad, 14 * _s, _pad, 0),
+                    child: Text('Серії й озвучення — MoonAnime', style: playerText(13.5 * _s, color: AppTones.rowSub, weight: FontWeight.w600)),
+                  ),
                 SizedBox(height: 22 * _s),
               ],
             ),
@@ -1362,7 +1371,7 @@ class _RemotePanelBodyState extends State<RemotePanelBody> {
         AppCheckRow(
           key: ValueKey('watch-player-$h'),
           scale: _s,
-          label: h,
+          label: hosterLabel(h),
           selected: h.toLowerCase() == res.hoster.toLowerCase(),
           padH: widget.sheet ? 20 : 16,
           minHeight: widget.sheet ? 52 : 44,

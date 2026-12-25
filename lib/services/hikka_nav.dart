@@ -3,7 +3,9 @@ import 'package:flutter/widgets.dart';
 import '../models/hikka_models.dart';
 import 'app_log.dart';
 import '../models/hikka_user_models.dart';
+import '../models/miki_profile_models.dart';
 import 'hikka_auth.dart';
+import 'miki_account.dart';
 import 'hikka_markdown.dart';
 import 'system_controls.dart';
 import '../utils/platform_info.dart';
@@ -26,13 +28,15 @@ enum HikkaTab {
   anime('Каталог'),
   collections('Колекції'),
   articles('Статті'),
-  characters('Персонажі');
+  characters('Персонажі'),
+  people('Користувачі'),
+  moon('MoonAnime');
 
   final String label;
   const HikkaTab(this.label);
 }
 
-enum HikkaRouteKind { notifications, anime, character, person, animeStaff, franchise, animeCharacters, collection, article, user, localLibrary, settings, admin, downloads, downloadShelf }
+enum HikkaRouteKind { notifications, anime, character, person, animeStaff, franchise, animeCharacters, collection, article, user, localLibrary, settings, admin, downloads, downloadShelf, mikiUser, mikiPeople, mikiEdit, mikiSearch, mikiMedia }
 
 /// A page opened over the root: anime, character, franchise, collection, article…
 class HikkaRoute {
@@ -256,6 +260,37 @@ class HikkaNav extends ChangeNotifier {
       return;
     }
     _push(HikkaRoute(HikkaRouteKind.user, name, seed: seed));
+  }
+
+  /// A Miki Miki profile, by its id (slug) — one's own lives in the "Профіль" tab. [seed]: a `MikiUser` / `MikiUserCard`
+  /// for the header at once
+  void openMikiUser(String uid, {Object? seed}) {
+    if (uid.isEmpty) return;
+    if (MikiAccount.instance.me?.uid == uid) {
+      setMain(MainTab.profile);
+      return;
+    }
+    _push(HikkaRoute(HikkaRouteKind.mikiUser, uid, seed: seed));
+  }
+
+  /// Finding people: Miki Miki's and Hikka's, apart
+  void openMikiSearch() {
+    final top = this.top;
+    if (top != null && top.kind == HikkaRouteKind.mikiSearch) return;
+    _push(HikkaRoute(HikkaRouteKind.mikiSearch, 'search'));
+  }
+
+  /// The admin's sets of stickers and GIFs
+  void openMikiMedia() => _push(HikkaRoute(HikkaRouteKind.mikiMedia, 'media'));
+
+  /// Editing the own Miki Miki profile: a page, not a window
+  void openMikiEdit() => _push(HikkaRoute(HikkaRouteKind.mikiEdit, 'me'));
+
+  /// [user]'s followers or the ones they follow (Miki Miki's, and Hikka's of the linked account)
+  void openMikiPeople(MikiUser user, {required bool following}) {
+    final r = HikkaRoute(HikkaRouteKind.mikiPeople, user.uid, seed: user);
+    r.memo['following'] = following;
+    _push(r);
   }
 
   /// The old local media library (open a file, file history, playlists): hidden in developer settings

@@ -1,6 +1,11 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:miki_miki/constants/app_identity.dart';
+import 'package:miki_miki/services/app_updater.dart';
 import 'package:miki_miki/models/hikka_models.dart';
 import 'package:miki_miki/services/backend_client.dart';
 import 'package:miki_miki/services/episode_alerts.dart';
@@ -16,6 +21,7 @@ import 'package:miki_miki/utils/platform_info.dart';
 import 'package:miki_miki/widgets/app_settings_dialog.dart';
 import 'package:miki_miki/widgets/design_kit.dart';
 import 'package:miki_miki/widgets/hikka/hikka_airing_strip.dart';
+import 'package:miki_miki/widgets/hikka/hikka_anime_page.dart' show HikkaSongDialog;
 import 'package:miki_miki/widgets/hikka/hikka_banner.dart';
 import 'package:miki_miki/widgets/hikka/hikka_cards.dart';
 import 'package:miki_miki/widgets/hikka/hikka_common.dart';
@@ -26,6 +32,8 @@ import 'package:miki_miki/widgets/hikka/hikka_page_kit.dart';
 import 'package:miki_miki/widgets/hikka/hikka_settings_dialog.dart';
 import 'package:miki_miki/widgets/hikka/hikka_filter_sheet.dart';
 import 'package:miki_miki/widgets/home_hub.dart';
+import 'package:miki_miki/widgets/app_ui_kit.dart' show AppNavItem, AppSidebar;
+import 'package:miki_miki/widgets/update_prompt.dart';
 
 import 'support/fakes.dart';
 import 'support/hikka_fakes.dart';
@@ -85,6 +93,17 @@ void main() {
 
   setUpAll(() async {
     await loadTestFonts();
+    // The name signs of people without a photo: the app's own faces (as on a device), and for the small full name and
+    // Japanese titles an environment font (without it those are boxes in the shots, the checks still hold). Loaded for
+    // the whole file, so a shot does not depend on the order
+    for (final (family, path) in const [
+      ('NotoSerifJP', 'assets/fonts/NotoSerifJP.otf'),
+      ('NotoSerifKR', 'assets/fonts/NotoSerifKR.otf'),
+      ('Noto Serif CJK JP', '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'),
+    ]) {
+      final f = File(path);
+      if (f.existsSync()) await (FontLoader(family)..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())))).load();
+    }
   });
 
   setUp(() {
@@ -245,6 +264,31 @@ void main() {
       await load(tester, rounds: 6);
       expect(find.textContaining('Основна історія'), findsWidgets);
       await shot(tester, 'franchise_groups_desktop');
+    });
+
+    testWidgets('люди й персонажі без фото: перший знак оригінального імені, а внизу все ім’я; без нього — латинське', (tester) async {
+      setScreen(tester, const Size(760, 300));
+      const people = [
+        HikkaPerson(slug: 'a', nameNative: '加藤 壮', nameUa: 'Като Со'),
+        HikkaPerson(slug: 'b', nameNative: '张晓明', nameUa: 'Чжан Сяомін'),
+        HikkaPerson(slug: 'c', nameNative: '차 명준', nameUa: 'Ча Мьонджун'),
+        HikkaPerson(slug: 'd', nameEn: 'Aoki Haruka', nameUa: 'Аокі Харука'),
+      ];
+      await tester.pumpWidget(app(Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final p in people) Padding(padding: const EdgeInsets.only(right: 12), child: SizedBox(width: 120, child: HikkaPersonCard(person: p, scale: 1, caption: 'Продюсер'))),
+          const SizedBox(width: 120, child: HikkaCharacterCard(character: HikkaCharacter(slug: 'f', nameUa: 'Фрірен', nameJa: 'フリーレン'), scale: 1)),
+          const SizedBox(width: 12),
+          HikkaAvatar(url: null, size: 46, scale: 1, glyph: originalName('加藤 壮', null)),
+        ]),
+      )));
+      await load(tester, rounds: 4);
+      expect(tester.takeException(), isNull);
+      for (final g in ['加', '张', '차', 'A', 'フ', '加藤 壮', '张晓明', 'Aoki Haruka']) {
+        expect(find.text(g), findsWidgets, reason: g);
+      }
+      await shot(tester, 'name_glyphs');
     });
 
     testWidgets('автори: «Усі» відкриває групу, картка — сторінку людини з роботами й озвученими персонажами', (tester) async {
@@ -469,14 +513,17 @@ void main() {
       await load(tester);
       expect(tester.takeException(), isNull);
       expect(find.text('Профіль'), findsOneWidget);
-      expect(find.text('Гість'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guest-miki-form')), findsOneWidget);
       expect(find.text('Про Miki Miki'), findsOneWidget);
       expect(find.text('Локальна медіатека'), findsNothing, reason: 'за замовчуванням медіатеку приховано');
       await shot(tester, 'profile_desktop');
 
-      await tester.tap(find.byKey(const ValueKey('profile-settings')));
+      expect(find.byKey(const ValueKey('profile-settings')), findsNothing, reason: 'налаштування — лише шестернею в шапці');
+      await tester.tap(find.byTooltip('Налаштування застосунку'));
       await tester.pump();
       expect(settingsOpened, [null]);
+      await tester.ensureVisible(find.text('Про Miki Miki'));
+      await tester.pump();
       await tester.tap(find.text('Про Miki Miki'));
       await tester.pump();
       expect(settingsOpened.last, AppSettingsDialog.tabAbout);
@@ -492,7 +539,7 @@ void main() {
       expect(find.byTooltip('Відкрити на hikka.io'), findsNothing);
       HikkaNav.instance.back();
       await load(tester, rounds: 6);
-      expect(find.text('Гість'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guest-miki-form')), findsOneWidget);
     });
 
     testWidgets('«Списки» для гостя: картка входу й пояснення, що буде після входу в Hikka', (tester) async {
@@ -750,8 +797,7 @@ void main() {
       await load(tester, rounds: 6);
       expect(find.text('Каталог і дані'), findsNothing);
       expect(find.text('Джерела перегляду'), findsNothing);
-      expect(find.byKey(const ValueKey('profile-settings')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('profile-settings')));
+      await tester.tap(find.byTooltip('Налаштування застосунку'));
       await load(tester, rounds: 4);
       expect(settingsOpened.last, isNull);
       expect(tester.takeException(), isNull);
@@ -1026,6 +1072,69 @@ void main() {
       await shot(tester, 'anime_narrow_bottom');
     });
 
+    /// The title page scrolled to «Музика», its covers come
+    Future<void> toMusic(WidgetTester tester) async {
+      HikkaNav.instance.openAnime(frieren);
+      await load(tester);
+      await tester.scrollUntilVisible(find.text('Музика'), 300, scrollable: verticalScrollable());
+      await load(tester);
+      // The heading up top, the whole shelf on screen
+      await Scrollable.ensureVisible(tester.element(find.text('Музика')), alignment: 0.15);
+      await load(tester);
+    }
+
+    bool storeCover(Widget w) => w is HikkaPoster && (w.url ?? '').contains('mzstatic.com');
+
+    testWidgets('сторінка аніме: «Музика» з обкладинками, дотик — де послухати пісню', (tester) async {
+      phone();
+      setScreen(tester, kNarrow);
+      await tester.pumpWidget(hub(scale: AppPlatform.mobileScale, pad: const EdgeInsets.fromLTRB(0, 24, 0, 24)));
+      await load(tester, rounds: 4);
+      expect(env.songRequests, 0);
+      await toMusic(tester);
+      expect(tester.takeException(), isNull);
+      expect(find.byWidgetPredicate(storeCover), findsNWidgets(3), reason: 'обкладинки пісень з «Apple Music»');
+      expect(env.songRequests, 3, reason: 'шукається лише те, що на сторінці, і лише коли «Музика» близько');
+      await shot(tester, 'anime_music_narrow');
+
+      await tester.tap(find.text('Опенінґ 1'));
+      await load(tester, rounds: 6);
+      expect(find.byType(HikkaSongDialog), findsOneWidget);
+      expect(find.text('Yuusha'), findsOneWidget);
+      expect(find.text('勇者'), findsOneWidget);
+      expect(find.text('YOASOBI'), findsOneWidget);
+      for (final app in ['Spotify', 'YouTube Music', 'Apple Music', 'YouTube']) {
+        expect(find.text(app), findsOneWidget, reason: app);
+      }
+      expect(find.text('пошук'), findsNWidgets(3), reason: 'Spotify, YouTube Music і YouTube — пошук');
+      expect(find.text('пісня'), findsOneWidget, reason: 'Apple Music — сама пісня, знайдена разом з обкладинкою');
+      expect(env.songRequests, 3, reason: 'обкладинка й посилання — із запам’ятаного');
+      await shot(tester, 'anime_song_dialog_narrow');
+
+      await tester.tap(find.text('YouTube Music'));
+      await load(tester, rounds: 2);
+      expect(opened.last, 'https://music.youtube.com/search?q=${Uri.encodeComponent('YOASOBI 勇者')}');
+      await tester.tap(find.text('Apple Music'));
+      await load(tester, rounds: 2);
+      expect(opened.last, startsWith('https://music.apple.com/jp/album/'));
+      expect(opened.last, isNot(contains('uo=')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ПК: пісня зі сторінки аніме — вікно «де послухати»', (tester) async {
+      setScreen(tester, kDesktop);
+      await tester.pumpWidget(hub());
+      await load(tester, rounds: 4);
+      await toMusic(tester);
+      expect(find.byWidgetPredicate(storeCover), findsNWidgets(3));
+      await tester.tap(find.text('Ендінґ 1'));
+      await load(tester, rounds: 6);
+      expect(find.byType(HikkaSongDialog), findsOneWidget);
+      expect(find.text('milet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'anime_song_dialog_desktop');
+    });
+
     testWidgets('альбомна 997×448: головна й сторінка аніме у два стовпці', (tester) async {
       phone();
       setScreen(tester, kLandscape);
@@ -1131,8 +1240,12 @@ void main() {
       await load(tester, rounds: 4);
       HikkaNav.instance.setMain(MainTab.profile);
       await load(tester, rounds: 6);
-      final row = find.descendant(of: find.byKey(const ValueKey('profile-settings')), matching: find.byType(InkWell)).first;
+      final row = find.descendant(of: find.byKey(const ValueKey('profile-about')), matching: find.byType(InkWell)).first;
       expect(tester.getSize(row).height, greaterThanOrEqualTo(AppPlatform.touchTarget));
+      expect(find.byTooltip('Завантаження'), findsOneWidget, reason: 'на телефоні завантаження — кнопкою в шапці');
+      expect(find.byTooltip('Налаштування застосунку'), findsOneWidget);
+      expect(find.byKey(const ValueKey('profile-settings')), findsNothing, reason: 'і лише там: рядки їх не повторюють');
+      expect(find.byKey(const ValueKey('profile-downloads')), findsNothing);
 
       await tester.pumpWidget(app(const SingleChildScrollView(child: HikkaCatalogSettings(scale: AppPlatform.mobileScale))));
       await load(tester, rounds: 6);
@@ -1260,7 +1373,7 @@ void main() {
       expect(find.text('Що з’явиться після входу'), findsOneWidget);
       await tester.tap(find.text('Профіль'));
       await load(tester, rounds: 6);
-      expect(find.text('Гість'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guest-miki-form')), findsOneWidget);
       await shot(tester, 'homehub_narrow_profile');
     });
 
@@ -1315,17 +1428,34 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('десктоп: бічне меню з назвою, чотирма вкладками, налаштуваннями й версією', (tester) async {
+    testWidgets('десктоп: бічне меню — угорі людина й кнопка згортання, три вкладки, внизу завантаження, налаштування й версія', (tester) async {
       setScreen(tester, kDesktop);
       await tester.pumpWidget(home());
       await load(tester);
       expect(tester.takeException(), isNull);
-      expect(find.text('Miki Miki'), findsOneWidget);
-      expect(find.text('M'), findsOneWidget, reason: 'тимчасова монограма замість маскота');
-      for (final label in ['Головна', 'Огляд', 'Списки', 'Профіль', 'Налаштування']) {
+      expect(find.text('Miki Miki'), findsNothing, reason: 'угорі людина, а не знак застосунку');
+      expect(find.text('M'), findsNothing);
+      // At the top, the person (a guest here: grey avatar, "Гість"): the way to "Профіль"
+      final profile = find.byKey(const ValueKey('sidebar-profile'));
+      expect(find.descendant(of: profile, matching: find.text('Гість')), findsOneWidget);
+      expect(find.descendant(of: profile, matching: find.text('Увійти в Hikka')), findsOneWidget);
+      expect(find.descendant(of: profile, matching: find.byType(HikkaAvatar)), findsOneWidget);
+      for (final label in ['Головна', 'Огляд', 'Списки', 'Завантаження', 'Налаштування']) {
         expect(find.text(label), findsWidgets, reason: label);
       }
+      expect(tester.widgetList<AppNavItem>(find.byType(AppNavItem)).where((i) => i.label == 'Профіль'), isEmpty,
+          reason: '«Профіль» — плитка людини вгорі, окремого пункту немає');
       expect(find.text('v${AppIdentity.version}'), findsOneWidget);
+      // The fold button: a small control beside the person's tile, not an item of the list
+      final toggle = find.byKey(const ValueKey('sidebar-toggle'));
+      expect((tester.getCenter(toggle).dy - tester.getCenter(profile).dy).abs(), lessThan(6));
+      expect(tester.getTopLeft(toggle).dx, greaterThan(tester.getTopRight(profile).dx - 1));
+      expect(tester.getSize(toggle).height, lessThan(tester.getSize(find.widgetWithText(AppNavItem, 'Огляд')).height));
+      // Downloads and settings sit at the bottom, under the tabs
+      expect(tester.getTopLeft(find.byKey(const ValueKey('sidebar-downloads'))).dy,
+          greaterThan(tester.getTopLeft(find.text('Списки').first).dy));
+      expect(tester.getTopLeft(find.byKey(const ValueKey('sidebar-settings'))).dy,
+          greaterThan(tester.getTopLeft(find.byKey(const ValueKey('sidebar-downloads'))).dy));
       expect(find.text('MyPlayer'), findsNothing);
       expect(find.text('YouTube Mobile Fork'), findsNothing);
       await shot(tester, 'homehub_desktop_home');
@@ -1342,6 +1472,134 @@ void main() {
       await tester.tap(find.text('Налаштування').first);
       await tester.pump();
       expect(settingsOpened, [null]);
+
+      // The person's tile opens "Профіль" and is lit there
+      await tester.tap(profile);
+      await load(tester, rounds: 6);
+      expect(HikkaNav.instance.main, MainTab.profile);
+      expect(tester.widget<AppNavItem>(profile).isSelected, isTrue);
+    });
+
+    testWidgets('десктоп: «Завантаження» й «Налаштування» — лише в бічному меню; «Профіль» їх не повторює', (tester) async {
+      setScreen(tester, kDesktop);
+      await tester.pumpWidget(home());
+      await load(tester);
+      AppNavItem item(String key) => tester.widget<AppNavItem>(find.byKey(ValueKey(key)));
+
+      HikkaNav.instance.setMain(MainTab.profile);
+      await load(tester, rounds: 6);
+      expect(find.byKey(const ValueKey('guest-miki-form')), findsOneWidget);
+      expect(find.byTooltip('Завантаження'), findsNothing, reason: 'шапка профілю без кнопок: вони в меню');
+      expect(find.byTooltip('Налаштування застосунку'), findsNothing);
+      expect(find.byKey(const ValueKey('profile-downloads-button')), findsNothing);
+      expect(find.byKey(const ValueKey('profile-settings')), findsNothing);
+      expect(find.text('Про Miki Miki'), findsOneWidget, reason: '«Застосунок» гостя лишається з «Про…»');
+      await shot(tester, 'homehub_desktop_profile');
+
+      // "Завантаження" opens its page over the tab and is the lit item while it is open
+      await tester.tap(find.byKey(const ValueKey('sidebar-downloads')));
+      await load(tester, rounds: 4);
+      expect(HikkaNav.instance.top?.kind, HikkaRouteKind.downloads);
+      expect(item('sidebar-downloads').isSelected, isTrue);
+      expect(item('sidebar-profile').isSelected, isFalse, reason: 'підсвічено один пункт');
+      // A tab's item closes it: back to the tab's root
+      await tester.tap(find.byKey(const ValueKey('sidebar-profile')));
+      await load(tester, rounds: 4);
+      expect(HikkaNav.instance.top, isNull);
+      expect(item('sidebar-downloads').isSelected, isFalse);
+      expect(item('sidebar-profile').isSelected, isTrue);
+      expect(item('sidebar-settings').dot, isFalse, reason: 'оновлення немає — крапки немає');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('десктоп: є оновлення — крапка на «Налаштуваннях» у меню, підказка, відкривається «Про застосунок»', (tester) async {
+      final saved = AppUpdater.instance;
+      addTearDown(() => AppUpdater.instance = saved);
+      final store = <String, dynamic>{};
+      final u = AppUpdater.instance = AppUpdater(
+        load: () => store,
+        save: (d) => store
+          ..clear()
+          ..addAll(d),
+        currentVersion: '1.1.0',
+        isAndroid: () => false,
+        isWindows: () => false,
+        dir: () => Directory.systemTemp.path,
+      );
+      // Skipped: the update window does not pop up over the test
+      u.skip('1.2.0');
+      u.state.value = const UpdateAvailable(UpdateInfo(version: '1.2.0', notes: '', pageUrl: 'https://x/r', downloadUrl: 'https://x/a.apk', size: 1));
+      setScreen(tester, kDesktop);
+      await tester.pumpWidget(home());
+      await load(tester);
+      expect(UpdatePrompt.isOpen, isFalse);
+      expect(tester.widget<AppNavItem>(find.byKey(const ValueKey('sidebar-settings'))).dot, isTrue);
+      expect(find.byKey(const ValueKey('nav-item-dot')), findsOneWidget);
+      expect(find.byTooltip('Є оновлення: версія 1.2.0'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sidebar-settings')));
+      await tester.pump();
+      expect(settingsOpened, [AppSettingsDialog.tabAbout]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('десктоп: бічна панель згортається у вузьку смугу (іконки з підписами під ними) і розгортається; стан запам’ятовується', (tester) async {
+      addTearDown(() => StorageService.saveSidebarRail(false));
+      setScreen(tester, kDesktop);
+      await tester.pumpWidget(home());
+      await load(tester);
+      double width() => tester.getSize(find.byType(AppSidebar)).width;
+      final toggle = find.byKey(const ValueKey('sidebar-toggle'));
+      final profile = find.byKey(const ValueKey('sidebar-profile'));
+      expect(width(), 220);
+      expect(find.text('Увійти в Hikka'), findsOneWidget, reason: 'другий рядок плитки людини');
+      expect(find.byTooltip('Згорнути бічну панель'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+      await load(tester);
+      expect(width(), AppSidebar.railWidth);
+      expect(StorageService.getSidebarRail(), isTrue);
+      expect(find.byTooltip('Розгорнути бічну панель'), findsOneWidget);
+      // At the very top the small fold button, under it the person: avatar with the name under it (no second line)
+      expect(tester.getBottomLeft(toggle).dy, lessThanOrEqualTo(tester.getTopLeft(profile).dy));
+      expect((tester.getCenter(toggle).dx - tester.getCenter(profile).dx).abs(), lessThan(1.5));
+      expect(tester.getSize(toggle).height, lessThan(tester.getSize(profile).height / 1.5));
+      final avatar = find.descendant(of: profile, matching: find.byType(HikkaAvatar));
+      expect(tester.getCenter(find.descendant(of: profile, matching: find.text('Гість'))).dy, greaterThan(tester.getBottomLeft(avatar).dy));
+      expect(find.text('Увійти в Hikka'), findsNothing);
+      // Every item keeps its label, under the icon
+      for (final label in ['Головна', 'Огляд', 'Списки', 'Завантаження', 'Налаштування']) {
+        final tile = find.widgetWithText(AppNavItem, label);
+        expect(tile, findsOneWidget, reason: label);
+        final icon = find.descendant(of: tile, matching: find.byType(Icon)).first;
+        final text = find.descendant(of: tile, matching: find.text(label));
+        expect(tester.getCenter(text).dy, greaterThan(tester.getBottomLeft(icon).dy), reason: '$label — під іконкою');
+        expect((tester.getCenter(text).dx - tester.getCenter(icon).dx).abs(), lessThan(1.5), reason: '$label — по центру');
+        expect(tester.getSize(tile).width, lessThanOrEqualTo(AppSidebar.railWidth));
+      }
+      expect(find.text('v${AppIdentity.version}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await shot(tester, 'homehub_desktop_rail');
+
+      // The items work as before
+      await tester.tap(find.text('Огляд').first);
+      await load(tester);
+      expect(HikkaNav.instance.main, MainTab.discover);
+      await tester.tap(find.byKey(const ValueKey('sidebar-downloads')));
+      await load(tester, rounds: 4);
+      expect(HikkaNav.instance.top?.kind, HikkaRouteKind.downloads);
+      await shot(tester, 'homehub_desktop_rail_downloads');
+
+      // A new launch keeps the rail
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(home());
+      await load(tester);
+      expect(width(), AppSidebar.railWidth);
+
+      await tester.tap(find.byKey(const ValueKey('sidebar-toggle')));
+      await load(tester);
+      expect(width(), 220);
+      expect(StorageService.getSidebarRail(), isFalse);
+      expect(find.text('Увійти в Hikka'), findsOneWidget);
     });
 
     testWidgets('після відтворення (HomeHub перебудовано) людина лишається на тій самій сторінці', (tester) async {

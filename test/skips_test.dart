@@ -166,6 +166,9 @@ void main() {
     test('the same length: the times as they are, exact (may be skipped by itself)', () {
       final p = alignSkips('k', [op(85, 175, 1420), ed(1300, 1390, 1420.4)], 1420.8);
       expect(p!.exact, isTrue);
+      // A time not trusted (Miki Miki's base: disputed, or confirmed by one only): the same place, but the button only
+      final lone = alignSkips('k', [AniSkipTime(SkipKind.op, 85, 175, 1420, trusted: false)], 1420.8);
+      expect((stampOf(lone, ChapterType.opening)!.start, stampOf(lone, ChapterType.opening)!.exact), (85, false));
       expect(p.shift!.mid, 0);
       final o = stampOf(p, ChapterType.opening)!;
       expect((o.start, o.end, o.name), (85, 175, 'Опенінґ'));
@@ -411,9 +414,41 @@ void main() {
       // Nothing near AniSkip's length: no opening
       h = listenRuns(const [PrintRun(140, 150, 25, 0.2)], opLength: 90);
       expect(h.opening, isNull);
+      // The base's length wrong (67 s marked, the song runs 89): a whole song both share is the opening still
+      h = listenRuns(const [PrintRun(279.4, 211.4, 89.1, 0.1), PrintRun(500, 520, 25, 0.2)], opLength: 67);
+      expect((h.opening!.aStart, h.opening!.length), (279.4, 89.1));
       // Stretches that begin at different moments are not an intro
       h = listenRuns(const [PrintRun(0, 3, 6, 0.1)]);
       expect(h.intro, isNull);
+      // «Ван-Піс», Togarashi: the dub calls out the title over its opening, the stretch from the start cut in two; it is
+      // one opening still, not 45 s of it (nor of an intro)
+      h = listenRuns(const [PrintRun(0, 0, 45, 0.12), PrintRun(47.5, 47.5, 77.5, 0.13), PrintRun(400, 380, 21, 0.3)]);
+      expect((h.intro, h.opening!.aStart, h.opening!.aEnd), (null, 0.0, 125.0));
+      h = listenRuns(const [PrintRun(0, 0, 45, 0.12), PrintRun(47.5, 47.5, 77.5, 0.13)], opLength: 117);
+      expect((h.intro, h.opening!.aStart, h.opening!.aEnd), (8.0, 8.0, 125.0));
+      // «Пріоритет диво-яйця», GlassMoon: AniSkip's 12 s «opening» (the dub's card) is no song's length, so no hint: the
+      // card from the start is the intro, and the shared song further on the opening
+      h = listenRuns(const [PrintRun(0, 0, 12.0, 0.05), PrintRun(117.4, 70.0, 89.2, 0.12)], opLength: 12.4);
+      expect((h.intro, h.opening!.aStart, h.opening!.length), (12.0, 117.4, 89.2));
+      // «Як виростити героїню…» 13: 7 minutes alike from the start are no opening (a replay, a shared cold open)
+      h = listenRuns(const [PrintRun(0, 0, 419.8, 0.1)], opLength: 90);
+      expect((h.intro, h.opening), (null, null));
+      // The song's own length (AnimeThemes, 90.1 s): a stretch within 6 s of it is the opening; one 20 s off is not,
+      // even as the longest (the base's hint would take a whole song's length both share)
+      h = listenRuns(const [PrintRun(117.4, 70.0, 89.2, 0.12)], opLength: 90.1, exact: true);
+      expect(h.opening!.aStart, 117.4);
+      h = listenRuns(const [PrintRun(279.4, 211.4, 110.0, 0.1)], opLength: 90.1, exact: true);
+      expect(h.opening, isNull);
+      h = listenRuns(const [PrintRun(0, 0, 150, 0.1)], opLength: 90.1, exact: true);
+      expect(h.opening, isNull);
+      // Its start found and its last bars differing (Вітролом 5: 68 s of a 90 s song alike): the song's length from
+      // that start; under half of it is no opening
+      h = listenRuns(const [PrintRun(60, 58, 68, 0.1)], opLength: 90, exact: true);
+      expect((h.opening!.aStart, h.opening!.length), (60.0, 90.0));
+      h = listenRuns(const [PrintRun(0, 0, 64, 0.1)], opLength: 100, exact: true);
+      expect((h.opening!.aStart, h.opening!.length), (0.0, 100.0));
+      h = listenRuns(const [PrintRun(60, 58, 30, 0.1)], opLength: 90, exact: true);
+      expect(h.opening, isNull);
     });
 
     test('pieces of one stretch split by a short break are one; a much worse piece beside it is other sound', () {

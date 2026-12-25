@@ -95,7 +95,12 @@ void main() {
         if (r.url.host.startsWith('api.moonanime.')) {
           expect(r.headers['Authorization'], 'Bearer KEY123');
           if (r.url.path.contains('/skips/')) {
-            return json(r.url, {'ok': true, 'data': {'skips': [{'segment_type': 'opening', 'start_sec': 12.0, 'end_sec': 102.5}, {'segment_type': 'ending', 'start_ms': 1290000, 'end_ms': 1380000}]}});
+            return json(r.url, {'ok': true, 'data': {'skips': [
+              {'segment_type': 'opening', 'start_sec': 12.0, 'end_sec': 102.5},
+              {'segment_type': 'ending', 'start_ms': 1290000, 'end_ms': 1380000},
+              // AniSkip's times served as they are (another release): not the site's own
+              {'segment_type': 'mixed_opening', 'source': 'aniskip', 'start_sec': 0.5, 'end_sec': 16.542, 'episode_length_ms': 1463480},
+            ]}});
           }
           return json(r.url, {'ok': true, 'data': {'video': {'hls': {'url': 'https://s.moonanime.art/premium/stream/x/hls/playlist.m3u8'}}, 'subtitles': [{'url': 'https://subtitles.moonanime.art/a.vtt', 'label': 'Субтитри', 'lang': null}]}});
         }
@@ -145,6 +150,48 @@ void main() {
       });
       final vids = await VideoExtractors.forUrl(url)!.extract(http, url, referer: 'https://anitube.in.ua/');
       expect(vids.map((e) => e.title), ['Авто', '1080p', '720p', '480p']);
+    });
+
+    group('старі серії без HLS (лише webm-файли)', () {
+      Map<String, dynamic> answer() => {
+            'ok': true,
+            'data': {
+              'video': {
+                'hls': null,
+                '720p': 'https://s.moonanime.net/premium/v/T/x/720/',
+                '1080p': 'https://s.moonanime.net/premium/v/T/x/1080/',
+                'format': 'webm',
+              },
+            },
+          };
+
+      test('файл є → пряме відео за якостями', () async {
+        SourcePrefs.instance.moonKey = 'KEY123';
+        final http = SourceHttp(sender: (r) async {
+          if (r.url.path.contains('/skips/')) return json(r.url, {'ok': true, 'data': {'skips': []}});
+          if (r.url.host.startsWith('api.')) return json(r.url, answer());
+          return SourceResponse(206, r.url, const [0]);
+        });
+        final vids = await VideoExtractors.forUrl(url)!.extract(http, url);
+        expect(vids.map((e) => e.title), ['1080p', '720p']);
+        expect(vids.first.resolution, 1080);
+      });
+
+      test('файлу на їхньому сервері немає (500) → зрозуміла помилка, без розбору сторінки', () async {
+        SourcePrefs.instance.moonKey = 'KEY123';
+        var pages = 0;
+        final http = SourceHttp(sender: (r) async {
+          if (r.url.path.contains('/skips/')) return json(r.url, {'ok': true, 'data': {'skips': []}});
+          if (r.url.host.startsWith('api.')) return json(r.url, answer());
+          if (r.url.host == 'moonanime.art') pages++;
+          return SourceResponse(500, r.url, utf8.encode('<h1>500</h1>'));
+        });
+        await expectLater(
+          VideoExtractors.forUrl(url)!.extract(http, url),
+          throwsA(isA<SourceException>().having((e) => e.message, 'message', startsWith('MoonAnime не віддає цю серію'))),
+        );
+        expect(pages, 0);
+      });
     });
   });
 

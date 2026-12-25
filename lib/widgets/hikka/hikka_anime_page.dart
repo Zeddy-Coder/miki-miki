@@ -5,14 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../models/hikka_models.dart';
+import '../../services/app_log.dart';
 import '../../services/hikka_api.dart';
 import '../../services/hikka_franchise.dart';
 import '../../services/hikka_nav.dart';
 import '../../services/hikka_prefs.dart';
+import '../../services/songs/song_service.dart';
+import '../../services/songs/theme_songs.dart';
 import '../../services/ui_theme_service.dart';
 import '../app_animation_kit.dart';
 import '../app_ui_kit.dart';
+import '../design_kit.dart' show AppLineRow;
 import '../settings_kit.dart';
+import '../song_card.dart' show MusicAppBadge;
 import 'hikka_banner.dart';
 import 'hikka_cards.dart';
 import 'hikka_common.dart';
@@ -22,6 +27,8 @@ import 'hikka_page_kit.dart';
 import 'hikka_shelf.dart';
 import 'hikka_watch_dialogs.dart';
 import 'hikka_watch_section.dart';
+import '../miki/miki_comments_ui.dart';
+import '../../services/miki_comments.dart';
 import '../app_hover.dart';
 
 /// Anime page: the header (from the list data, immediately), description, information, characters, franchise,
@@ -148,7 +155,8 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
             HikkaChip(
               label: g.name,
               scale: _scale,
-              onTap: () => HikkaNav.instance.openCatalog(HikkaSearchFilters(genres: {g.slug})),
+              // MoonAnime's genres are not Hikka's: no catalog behind them
+              onTap: a.isMoon ? null : () => HikkaNav.instance.openCatalog(HikkaSearchFilters(genres: {g.slug})),
             ),
         ],
       ),
@@ -337,7 +345,7 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
   }
 
   /// The "Мій список" bookmark button on the banner (status, episodes, score, favorite in its menu)
-  Widget _myList(HikkaAnime a) => HikkaMyListBar(key: ValueKey('mylist-${a.slug}'), anime: a, scale: _scale);
+  Widget _myList(HikkaAnime a) => a.isMoon ? const SizedBox.shrink() : HikkaMyListBar(key: ValueKey('mylist-${a.slug}'), anime: a, scale: _scale);
 
   /// "Дивитись" right under the header (the page sets the margins itself, so 0 here); on a phone the description follows
   /// it closely, as in the design
@@ -540,7 +548,7 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
                 splashColor: Colors.transparent,
                 highlightColor: uiTheme.touchHighlight,
                 hoverColor: Colors.transparent,
-                onTap: () => HikkaNav.instance.openCatalog(HikkaSearchFilters(genres: {genres[i].slug})),
+                onTap: a.isMoon ? null : () => HikkaNav.instance.openCatalog(HikkaSearchFilters(genres: {genres[i].slug})),
                 child: AppHover(radius: r, child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: 13 * scale),
                   child: Center(
@@ -624,7 +632,8 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
     );
   }
 
-  /// "Музика": a shelf of square tiles "Опенінґ 1 / title / performer"
+  /// "Музика": a shelf of square tiles "Опенінґ 1 / title / performer" with the songs' covers; a tap shows where to
+  /// listen to the song
   Widget _ost(HikkaAnime a, double pad) {
     final scale = _scale;
     final items = [...a.ost]..sort((x, y) {
@@ -640,7 +649,13 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
       count: items.length,
       cardWidth: HikkaShelfMetrics.cardWidth(scale),
       cardHeight: HikkaShelfMetrics.cardWidth(scale) + 92 * scale,
-      itemBuilder: (context, i) => _OstCard(ost: items[i], scale: scale),
+      itemBuilder: (context, i) => _OstCard(
+        ost: items[i],
+        all: a.ost,
+        malId: a.malId,
+        works: [for (final n in [a.titleNative, a.titleJa, a.titleEn]) if (n != null && n.trim().isNotEmpty) n.trim()],
+        scale: scale,
+      ),
     );
   }
 
@@ -674,7 +689,24 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
     final castW = 84 * scale;
     final castH = 118 * scale + 5 * scale + 12 * scale * 1.2 + 2;
 
+    // Comments: the route keeps the feed (and whether it is open) while the page is in the stack
+    final kept = _route.memo['comments'];
+    final comments = kept is TitleComments && kept.anime.slug == a.slug ? kept : TitleComments(a);
+    _route.memo['comments'] = comments;
+    final commentsTile = HikkaLazy(
+      height: 150 * scale,
+      builder: (_) => MikiCommentsSection(
+        feed: comments,
+        scale: scale,
+        pad: pad,
+        open: _route.memo['commentsOpen'] == true,
+        onOpen: (v) => _route.memo['commentsOpen'] = v,
+      ),
+    );
+    // A MoonAnime title: Hikka's characters, staff, franchise and recommendations are not for it
+    if (a.isMoon) return [commentsTile];
     return [
+      commentsTile,
       HikkaLazy(height: (wide ? HikkaShelfMetrics.height(context, scale) : castH) + 70 * scale, builder: (_) => HikkaShelfAsync<HikkaCharacterRole>(
         scale: scale,
         pad: pad,
@@ -719,7 +751,9 @@ class _HikkaAnimePageState extends State<HikkaAnimePage> {
           itemBuilder: (context, d) => HikkaAnimeCard(anime: d.node.anime, scale: scale, caption: d.label),
         )),
       HikkaLazy(height: HikkaShelfMetrics.height(context, scale) + 70 * scale, builder: (_) => _staff(a, pad)),
-      _ost(a, pad),
+      // Built when near: its tiles look for the songs' covers
+      if (a.ost.isNotEmpty)
+        HikkaLazy(height: HikkaShelfMetrics.cardWidth(scale) + 92 * scale + 70 * scale, builder: (_) => _ost(a, pad)),
       HikkaLazy(
         height: HikkaShelfMetrics.height(context, scale) + 70 * scale,
         builder: (_) =>
@@ -803,36 +837,192 @@ class HikkaLinksDialog extends StatelessWidget {
   }
 }
 
-/// An opening or ending tile
-class _OstCard extends StatelessWidget {
+/// An opening or ending tile: the song's cover (when it is found; a note until then), which one it is, the title and
+/// the performer. A tap shows where to listen to it ([HikkaSongDialog])
+class _OstCard extends StatefulWidget {
   final HikkaOst ost;
+
+  /// The title's songs, its MyAnimeList id and names: what the song is looked up by (`SongService.hikkaSong`, `artOf`)
+  final List<HikkaOst> all;
+  final int malId;
+  final List<String> works;
   final double scale;
 
-  const _OstCard({required this.ost, required this.scale});
+  const _OstCard({required this.ost, required this.scale, this.all = const [], this.malId = 0, this.works = const []});
+
+  @override
+  State<_OstCard> createState() => _OstCardState();
+}
+
+class _OstCardState extends State<_OstCard> {
+  /// The song to look for (null: Hikka gives no title)
+  ThemeSong? _song;
+  SongArt? _art;
+
+  @override
+  void initState() {
+    super.initState();
+    _find();
+  }
+
+  @override
+  void didUpdateWidget(_OstCard old) {
+    super.didUpdateWidget(old);
+    if (old.ost != widget.ost) _find();
+  }
+
+  /// The tile shows Hikka's song at once; then the same with what AnimeThemes and MyAnimeList know (Hikka cuts the
+  /// artist to the first word), and its cover when it comes (the lookups are remembered on disk, as the player's)
+  void _find() {
+    final ost = widget.ost;
+    _song = songOfHikka(ost);
+    _art = null;
+    if (_song == null) return;
+    unawaited(() async {
+      final song = await SongService.instance.hikkaSong(ost, all: widget.all, malId: widget.malId).catchError((Object _) => _song);
+      if (!mounted || !identical(widget.ost, ost) || song == null) return;
+      setState(() => _song = song);
+      final art = await SongService.instance.artOf(song, works: widget.works).catchError((Object _) => null);
+      if (mounted && identical(_song, song) && art != null) setState(() => _art = art);
+    }());
+  }
+
+  String get _kind => '${widget.ost.isOpening ? 'Опенінґ' : 'Ендінґ'}${widget.ost.index > 0 ? ' ${widget.ost.index}' : ''}';
+
+  void _open() {
+    final song = _song;
+    if (song == null) return;
+    unawaited(AppDialogs.show<void>(
+      context,
+      builder: (_) => HikkaSongDialog(song: song, label: _kind, art: _art, works: widget.works, scale: widget.scale),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final kind = '${ost.isOpening ? 'Опенінґ' : 'Ендінґ'}${ost.index > 0 ? ' ${ost.index}' : ''}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AspectRatio(
-          aspectRatio: 1,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: uiTheme.bgElevated, borderRadius: uiTheme.borderRadius(12 * scale)),
-            child: Center(child: Icon(Symbols.library_music_rounded, size: 34 * scale, color: uiTheme.textDarkMuted.withValues(alpha: 0.7), weight: 300)),
+    final ost = widget.ost;
+    final scale = widget.scale;
+    final kind = _kind;
+    final song = _song;
+    final name = song != null
+        ? [song.title, if (song.artist.isNotEmpty) song.artist].join(' — ')
+        : [if (ost.title != null) ost.title!, if (ost.author != null) ost.author!].join(' — ');
+    final r = uiTheme.borderRadius(12 * scale);
+    return Semantics(
+      button: _song != null,
+      label: name.isEmpty ? kind : '$kind. $name',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: _song == null ? null : _open,
+        borderRadius: r,
+        splashColor: Colors.transparent,
+        highlightColor: uiTheme.touchHighlight,
+        hoverColor: Colors.transparent,
+        // The cover zooms in and brightens (HikkaPoster), as the other cards' posters
+        child: AppHover(
+          overlay: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              HikkaPoster(url: _art?.cover, scale: scale, aspect: 1, radius: 12, icon: Symbols.library_music_rounded),
+              SizedBox(height: 7 * scale),
+              Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: hikkaStyle(11 * scale, color: uiTheme.textMuted, height: 1.25)),
+              SizedBox(height: 2 * scale),
+              Text(name, maxLines: 3, overflow: TextOverflow.ellipsis, style: hikkaStyle(12.5 * scale, weight: FontWeight.w600, height: 1.25)),
+            ],
           ),
         ),
-        SizedBox(height: 7 * scale),
-        Text(kind, maxLines: 1, overflow: TextOverflow.ellipsis, style: hikkaStyle(11 * scale, color: uiTheme.textMuted, height: 1.25)),
-        SizedBox(height: 2 * scale),
-        Text(
-          [if (ost.title != null) ost.title!, if (ost.author != null) ost.author!].join(' — '),
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: hikkaStyle(12.5 * scale, weight: FontWeight.w600, height: 1.25),
-        ),
-      ],
+      ),
+    );
+  }
+}
+
+/// A song of the title («Опенінґ 1»): its cover, title and performer, and where to listen to it — Spotify, YouTube Music,
+/// Apple Music, YouTube: the song itself where its link is known, else a search there
+class HikkaSongDialog extends StatefulWidget {
+  final ThemeSong song;
+
+  /// Which one it is, as its tile says
+  final String label;
+  final SongArt? art;
+
+  /// The title's names (`SongService.artOf`)
+  final List<String> works;
+  final double scale;
+
+  const HikkaSongDialog({super.key, required this.song, required this.label, required this.scale, this.art, this.works = const []});
+
+  @override
+  State<HikkaSongDialog> createState() => _HikkaSongDialogState();
+}
+
+class _HikkaSongDialogState extends State<HikkaSongDialog> {
+  late SongArt? _art = widget.art;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened before the tile's cover came: the lookup under way is shared, a finished one is remembered
+    if (_art == null) {
+      unawaited(SongService.instance.artOf(widget.song, works: widget.works).catchError((Object _) => null).then((art) {
+        if (mounted && art != null) setState(() => _art = art);
+      }));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.song;
+    final scale = widget.scale;
+    final art = _art;
+    return WatchDialogFrame(
+      scale: scale,
+      title: widget.label,
+      icon: Symbols.library_music_rounded,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 84 * scale,
+                child: HikkaPoster(url: art?.cover, scale: scale, aspect: 1, radius: 12, icon: Symbols.library_music_rounded),
+              ),
+              SizedBox(width: 14 * scale),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: hikkaStyle(17 * scale, weight: FontWeight.w700, height: 1.25)),
+                    if (s.native != null && s.native != s.title) ...[
+                      SizedBox(height: 2 * scale),
+                      Text(s.native!, maxLines: 1, overflow: TextOverflow.ellipsis, style: hikkaStyle(13 * scale, color: uiTheme.textMuted, height: 1.3)),
+                    ],
+                    if (s.artists.isNotEmpty) ...[
+                      SizedBox(height: 4 * scale),
+                      Text(s.artist, maxLines: 2, overflow: TextOverflow.ellipsis, style: hikkaStyle(14 * scale, color: uiTheme.textSecondary, height: 1.3)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 10 * scale),
+          for (final l in SongService.linksFor(s, art: art))
+            AppLineRow(
+              key: ValueKey('song-link-${l.app.name}'),
+              scale: scale,
+              inset: 0,
+              leading: MusicAppBadge(app: l.app, size: 24 * scale),
+              title: musicAppName(l.app),
+              value: !l.direct ? 'пошук' : (l.app == MusicApp.youtube ? 'кліп' : 'пісня'),
+              onTap: () {
+                AppLog.i('дія', 'пісня тайтлу: ${musicAppName(l.app)} (${l.direct ? 'посилання' : 'пошук'})');
+                unawaited(HikkaNav.instance.openLink(l.url));
+              },
+            ),
+        ],
+      ),
     );
   }
 }

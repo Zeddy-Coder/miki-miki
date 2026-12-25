@@ -6,11 +6,14 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../models/hikka_models.dart';
 import '../../models/hikka_profile_models.dart';
+import '../../models/miki_profile_models.dart';
 import '../../models/hikka_user_models.dart';
 import '../../services/hikka_api.dart';
 import '../../services/hikka_images.dart';
 import '../../services/hikka_lists.dart';
 import '../../services/hikka_nav.dart';
+import '../miki/miki_presence_ui.dart';
+import '../../services/miki_presence.dart';
 import '../../services/hikka_prefs.dart';
 import '../../services/ui_theme_service.dart';
 import '../../utils/platform_info.dart';
@@ -48,7 +51,17 @@ class HikkaUserProfile extends StatefulWidget {
   /// One's own profile: "Застосунок" and "Акаунт", built for the given row inset
   final List<Widget> Function(double inset)? extra;
 
-  const HikkaUserProfile({super.key, required this.username, required this.scale, this.seed, this.own = false, this.reloadKey, this.extra});
+  /// A Miki Miki profile: the card shows it (its pictures, about, links, followers — ours, not Hikka's); the rest of
+  /// the showcase is [username]'s on Hikka (the linked account), or none when [username] is empty
+  final MikiUser? miki;
+
+  /// Under the card's links: «Редагувати профіль», «Стежити»…
+  final Widget? action;
+
+  /// In the card's top right corner: one's own profile puts the pencil of editing there
+  final Widget? corner;
+
+  const HikkaUserProfile({super.key, required this.username, required this.scale, this.seed, this.own = false, this.reloadKey, this.extra, this.miki, this.action, this.corner});
 
   /// From this width of the page the card stands in a column of its own on the left
   static double wideWidth(double scale) => 880 * (AppPlatform.isMobile ? 1.0 : scale);
@@ -82,10 +95,32 @@ class _HikkaUserProfileState extends State<HikkaUserProfile> {
   HikkaApi get _api => HikkaApi.instance;
   double get _scale => widget.scale;
 
+  /// One's own Miki Miki card: «online» and what plays come from this device's player, not the server (the server
+  /// tells others); looked at again every few seconds, so a pause or a new episode shows
+  Timer? _ownTick;
+
   @override
   void initState() {
     super.initState();
     _load();
+    if (widget.own && widget.miki != null) {
+      _ownTick = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ownTick?.cancel();
+    super.dispose();
+  }
+
+  /// Presence to draw: one's own — here and now; somebody's — as the server said
+  MikiPresence? _presence(MikiUser? miki) {
+    if (miki == null) return null;
+    if (!widget.own) return miki.presence;
+    return MikiPresence(online: true, activity: MikiPresenceService.instance.source?.call());
   }
 
   @override
@@ -97,6 +132,15 @@ class _HikkaUserProfileState extends State<HikkaUserProfile> {
   void _load() {
     final gen = ++_generation;
     final name = widget.username;
+    if (name.isEmpty) {
+      // A Miki Miki profile with no Hikka account: only the card
+      _core = null;
+      _error = null;
+      _favourites = null;
+      _watching = null;
+      _coverAnime = null;
+      return;
+    }
     // Without the profile header there is no page; counters are optional, a failure leaves zeros
     Future<T> soft<T>(Future<T> f, T fallback) => f.catchError((Object _) => fallback);
     final adult = HikkaPrefs.instance.allowAdult;
@@ -143,29 +187,43 @@ class _HikkaUserProfileState extends State<HikkaUserProfile> {
     final scale = _scale;
     final pad = HikkaLayout.sidePad(context, scale);
     final core = _core;
-    final user = core?.user ?? widget.seed;
+    final miki = widget.miki;
+    final user = miki?.toCardUser() ?? core?.user ?? widget.seed;
     if (user == null) {
       return Padding(
         padding: EdgeInsets.symmetric(horizontal: pad, vertical: 24 * scale),
         child: _error != null ? HikkaErrorView(scale: scale, error: _error!, onRetry: _retry) : HikkaLoading(scale: scale),
       );
     }
-    final name = user.username.isNotEmpty ? user.username : widget.username;
+    final name = miki != null ? widget.username : (user.username.isNotEmpty ? user.username : widget.username);
     final token = '${widget.reloadKey}';
     final extra = widget.extra;
 
     Widget card({required bool wide}) => HikkaProfileCard(
           user: user,
-          follow: core?.follow,
+          follow: miki != null ? HikkaFollowStats(followers: miki.followers, following: miki.following) : core?.follow,
           watch: core?.watch,
           coverAnime: _coverAnime,
           scale: scale,
           wide: wide,
+          handle: miki?.handle,
+          sincePrefix: miki != null ? 'У Miki Miki з' : 'На Hikka з',
+          onFollowers: miki != null ? () => HikkaNav.instance.openMikiPeople(miki, following: false) : null,
+          onFollowing: miki != null ? () => HikkaNav.instance.openMikiPeople(miki, following: true) : null,
+          action: widget.action,
+          corner: widget.corner,
+          coverFill: miki != null,
+          ring: mikiRingColor(_presence(miki)),
           onStatus: widget.own ? (s) => HikkaNav.instance.openLists(status: s) : null,
         );
 
+    // What they watch now: its own banner under the card
+    final activity = _presence(miki)?.activity;
+    final banner = activity == null ? null : MikiPresenceBanner(activity: activity, scale: scale);
+
     // The showcase after the card; [p] is the side padding of its blocks (none in the right column of a wide window)
     List<Widget> showcase(double p, {required bool wide}) {
+      if (name.isEmpty) return const [];
       if (core == null) {
         return [
           if (_error != null)
@@ -243,7 +301,8 @@ class _HikkaUserProfileState extends State<HikkaUserProfile> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(padding: EdgeInsets.fromLTRB(pad, 6 * scale, pad, 22 * scale), child: card(wide: false)),
+              Padding(padding: EdgeInsets.fromLTRB(pad, 6 * scale, pad, banner == null ? 22 * scale : 12 * scale), child: card(wide: false)),
+              if (banner != null) Padding(padding: EdgeInsets.fromLTRB(pad, 0, pad, 22 * scale), child: banner),
               ...showcase(pad, wide: false),
               if (extra != null) ...extra(pad + 2 * scale),
             ],
@@ -259,7 +318,11 @@ class _HikkaUserProfileState extends State<HikkaUserProfile> {
                 width: 372 * scale,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [card(wide: true), if (extra != null) ...extra(2 * scale)],
+                  children: [
+                    card(wide: true),
+                    if (banner != null) Padding(padding: EdgeInsets.only(top: 12 * scale), child: banner),
+                    if (extra != null) ...extra(2 * scale),
+                  ],
                 ),
               ),
               SizedBox(width: 30 * scale),
@@ -290,7 +353,49 @@ class HikkaProfileCard extends StatelessWidget {
   final bool wide;
   final void Function(HikkaWatchStatus status)? onStatus;
 
-  const HikkaProfileCard({super.key, required this.user, required this.scale, this.follow, this.watch, this.coverAnime, this.wide = false, this.onStatus});
+  /// A Miki Miki profile: «@nickname» under the name
+  final String? handle;
+
+  /// «На Hikka з» / «У Miki Miki з» + month and year
+  final String sincePrefix;
+
+  /// The followers' and following counters open their lists
+  final VoidCallback? onFollowers;
+  final VoidCallback? onFollowing;
+
+  /// A button under the links (follow)
+  final Widget? action;
+
+  /// In the top right corner over the cover (one's own: the pencil of editing)
+  final Widget? corner;
+
+  /// A Miki Miki profile: its own banner (4:5) fills the whole card, sinking into the card's colour towards the bottom
+  /// so the words over it stay readable; Hikka's 3:1 cover stays a strip at the top
+  final bool coverFill;
+
+  /// The avatar's ring (online / watching) and a line under the nickname (what they watch now)
+  final Color? ring;
+  final Widget? status;
+
+  const HikkaProfileCard({
+    super.key,
+    required this.user,
+    required this.scale,
+    this.follow,
+    this.watch,
+    this.coverAnime,
+    this.wide = false,
+    this.onStatus,
+    this.handle,
+    this.sincePrefix = 'На Hikka з',
+    this.onFollowers,
+    this.onFollowing,
+    this.action,
+    this.corner,
+    this.coverFill = false,
+    this.ring,
+    this.status,
+  });
 
   /// Hikka's covers are 1500×500, so the cover keeps 3:1 across the card and the whole picture shows. A fixed 112 cut a
   /// phone's cover to about 4.3:1, and a fade over its lower two thirds hid much of the rest. Very wide cards (a narrow
@@ -311,8 +416,10 @@ class HikkaProfileCard extends StatelessWidget {
   Widget _card(double width) {
     final surface = uiTheme.bgSurface;
     final coverHeight = HikkaProfileCard.coverHeight(width, scale);
-    final avatar = (wide ? 104 : 86) * scale;
-    final ring = 4 * scale;
+    // Miki Miki's own banner lies under the avatar too: a big avatar right on it, without a dark rim; Hikka's avatar
+    // sits on the strip's edge, in a rim of the card's colour
+    final avatar = (coverFill ? (wide ? 124 : 112) : (wide ? 104 : 86)) * scale;
+    final ring = coverFill ? 0.0 : 4 * scale;
     final role = user.roleLabel;
     final f = follow;
     final w = watch;
@@ -348,7 +455,13 @@ class HikkaProfileCard extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(user.username, textAlign: TextAlign.center, style: hikkaStyle((wide ? 24 : 22) * scale, weight: FontWeight.bold)),
-                  if (role != null)
+                  if (role != null && user.role == 'admin')
+                    // The administrator: just the shield in the accent, the word in its tooltip
+                    Tooltip(
+                      message: role,
+                      child: Icon(Symbols.shield_person_rounded, key: const ValueKey('profile-role-admin'), size: (wide ? 22 : 20) * scale, fill: 1, color: uiTheme.accentColor),
+                    )
+                  else if (role != null)
                     Container(
                       height: 22 * scale,
                       padding: EdgeInsets.symmetric(horizontal: 8 * scale),
@@ -357,11 +470,38 @@ class HikkaProfileCard extends StatelessWidget {
                     ),
                 ],
               ),
+              if (handle != null) ...[
+                SizedBox(height: 2 * scale),
+                Text('@$handle', key: const ValueKey('profile-handle'), textAlign: TextAlign.center, style: hikkaStyle(13.5 * scale, color: uiTheme.textMuted)),
+              ],
+              if (status != null) ...[
+                SizedBox(height: 8 * scale),
+                status!,
+              ],
               if (since != null) ...[
                 SizedBox(height: 5 * scale),
-                Text('На Hikka з ${HikkaText.monthsGenitive[since.month - 1]} ${since.year}', textAlign: TextAlign.center, style: grey),
+                Text('$sincePrefix ${HikkaText.monthsGenitive[since.month - 1]} ${since.year}', textAlign: TextAlign.center, style: grey),
               ],
-              if (f != null)
+              if (f != null && (onFollowers != null || onFollowing != null))
+                Padding(
+                  padding: EdgeInsets.only(top: 2 * scale),
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _CountLink(
+                        key: const ValueKey('profile-followers'),
+                        scale: scale,
+                        count: f.followers,
+                        words: const ('стежить', 'стежать', 'стежать'),
+                        onTap: onFollowers,
+                      ),
+                      Text(' · ', style: grey),
+                      _CountLink(key: const ValueKey('profile-following'), scale: scale, count: f.following, words: const ('відстежує', 'відстежує', 'відстежує'), onTap: onFollowing),
+                    ],
+                  ),
+                )
+              else if (f != null)
                 Text.rich(
                   TextSpan(
                     style: grey,
@@ -395,6 +535,10 @@ class HikkaProfileCard extends StatelessWidget {
                       ),
                   ],
                 ),
+              ],
+              if (action != null) ...[
+                SizedBox(height: 14 * scale),
+                action!,
               ],
             ],
           ),
@@ -434,6 +578,31 @@ class HikkaProfileCard extends StatelessWidget {
           color: surface,
           child: Stack(
             children: [
+              if (coverFill && (user.cover ?? '').isNotEmpty)
+                Positioned.fill(
+                  child: LayoutBuilder(builder: (context, box) {
+                    // Clear over the avatar, then sinking: the name and the numbers sit on the card's colour
+                    final h = box.maxHeight <= 0 ? 1.0 : box.maxHeight;
+                    final clear = (coverHeight / h).clamp(0.0, 0.6);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        HikkaPoster(key: const ValueKey('profile-cover-fill'), url: user.cover, scale: scale, aspect: 4 / 5, radius: 0, border: false, icon: Symbols.image_rounded, alignment: Alignment.topCenter),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [surface.withValues(alpha: 0), surface.withValues(alpha: 0.55), surface.withValues(alpha: 0.86), surface.withValues(alpha: 0.95)],
+                              stops: [clear * 0.55, clear + 0.08, math.min(clear + 0.36, 0.9), 1],
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
+                )
+              else
               Positioned.fill(
                 child: LayoutBuilder(builder: (context, box) {
                   final reach = math.max(coverHeight + below, box.maxHeight * HikkaProfileCard.coverReach);
@@ -455,14 +624,48 @@ class HikkaProfileCard extends StatelessWidget {
                 child: Center(
                   child: Container(
                     padding: EdgeInsets.all(ring),
-                    decoration: BoxDecoration(color: surface, shape: BoxShape.circle),
-                    child: _ProfileAvatar(user: user, size: avatar, scale: scale),
+                    decoration: ring > 0 ? BoxDecoration(color: surface, shape: BoxShape.circle) : null,
+                    child: HikkaProfileAvatar(name: user.username, avatar: user.avatar, size: avatar, scale: scale, ring: this.ring, gap: !coverFill),
                   ),
                 ),
               ),
+              if (corner != null) Positioned(top: 6 * scale, right: 6 * scale, child: corner!),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// «12 стежать» as a link: the number bright, the word grey; a tap opens the list
+class _CountLink extends StatelessWidget {
+  final double scale;
+  final int count;
+  final (String, String, String) words;
+  final VoidCallback? onTap;
+
+  const _CountLink({super.key, required this.scale, required this.count, required this.words, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final bright = uiTheme.isLight ? uiTheme.textPrimary : const Color(0xFFDDDDDD);
+    final text = Text.rich(
+      TextSpan(
+        style: hikkaStyle(12.5 * scale, color: uiTheme.textMuted, height: 1.4),
+        children: [
+          TextSpan(text: HikkaText.count(count), style: TextStyle(color: bright, fontWeight: FontWeight.bold)),
+          TextSpan(text: ' ${HikkaText.plural(count, words.$1, words.$2, words.$3)}'),
+        ],
+      ),
+    );
+    if (onTap == null) return text;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: uiTheme.borderRadius(8 * scale),
+        child: Padding(padding: EdgeInsets.symmetric(horizontal: 4 * scale, vertical: 3 * scale), child: text),
       ),
     );
   }
@@ -554,25 +757,49 @@ class _ProfileCover extends StatelessWidget {
 }
 
 /// A round avatar [size] across; without a picture, the first letter of the name on a gradient
-class _ProfileAvatar extends StatelessWidget {
-  final HikkaUser user;
+/// A round avatar: the picture, or the name's first letter on a pink-violet wash (profiles, lists of people)
+class HikkaProfileAvatar extends StatelessWidget {
+  final String name;
+  final String avatar;
   final double size;
   final double scale;
 
-  const _ProfileAvatar({required this.user, required this.size, required this.scale});
+  /// A coloured ring around it (Miki Miki: online — green, watching — the accent); the picture shrinks inside, the
+  /// size stays
+  final Color? ring;
+
+  /// A thin gap between the ring and the picture (lists); without it the ring hugs the picture (the profile card)
+  final bool gap;
+
+  const HikkaProfileAvatar({super.key, required this.name, required this.avatar, required this.size, required this.scale, this.ring, this.gap = true});
 
   @override
   Widget build(BuildContext context) {
-    final initial = user.username.isEmpty ? '?' : user.username.characters.first.toUpperCase();
+    final r = ring;
+    if (r == null) return _picture(size);
+    final w = (size * 0.055).clamp(2.0 * scale, 4.0 * scale);
+    final gap = this.gap ? (size * 0.04).clamp(1.5 * scale, 3.0 * scale) : 0.0;
+    return Container(
+      key: const ValueKey('avatar-ring'),
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(w + gap),
+      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: r, width: w)),
+      child: _picture(size - 2 * (w + gap)),
+    );
+  }
+
+  Widget _picture(double size) {
+    final initial = name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase();
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
-        child: user.avatar.isEmpty
+        child: avatar.isEmpty
             ? DecoratedBox(
                 decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFC9607A), Color(0xFF6A4AD0)])),
                 child: Center(child: Text(initial, style: hikkaStyle(size * 0.38, weight: FontWeight.bold, color: Colors.white))),
               )
-            : HikkaPoster(url: user.avatar, scale: scale, aspect: 1, radius: 0, border: false, icon: Symbols.person_rounded, alignment: Alignment.center),
+            : HikkaPoster(url: avatar, scale: scale, aspect: 1, radius: 0, border: false, icon: Symbols.person_rounded, alignment: Alignment.center),
       ),
     );
   }
@@ -1346,6 +1573,51 @@ class _HikkaUserPageState extends State<HikkaUserPage> {
       children: [
         HikkaUserProfile(username: widget.route.slug, seed: seed is HikkaUser ? seed : null, scale: widget.scale),
       ],
+    );
+  }
+}
+
+/// The pencil of editing in the card's corner: a darkened circle over the cover, like the floating «Назад» of a
+/// title page, so it shows on any picture; the touch area around it is at least 48 dp
+class HikkaProfilePencil extends StatelessWidget {
+  final double scale;
+  final VoidCallback onTap;
+
+  const HikkaProfilePencil({super.key, required this.scale, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final size = floatingButtonSize(scale);
+    final hit = floatingButtonHit(scale);
+    final shape = RoundedRectangleBorder(borderRadius: uiTheme.borderRadius(size / 2));
+    return Semantics(
+      button: true,
+      label: 'Редагувати профіль',
+      child: Tooltip(
+        message: 'Редагувати профіль',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox.square(
+            dimension: hit,
+            child: Center(
+              child: Material(
+                color: Colors.black.withValues(alpha: .55),
+                shape: shape,
+                child: InkWell(
+                  customBorder: shape,
+                  onTap: onTap,
+                  hoverColor: Colors.transparent,
+                  child: AppHover(
+                    shape: shape,
+                    child: SizedBox.square(dimension: size, child: Icon(Symbols.edit_rounded, size: 20 * scale, color: Colors.white)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

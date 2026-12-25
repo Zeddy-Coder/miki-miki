@@ -33,6 +33,12 @@ class HikkaMarkdownView extends StatefulWidget {
   /// Opacity of the link underline; by default 0.45 for accent links and 0.25 for a given [linkColor]
   final double? linkUnderline;
 
+  /// Space under a paragraph, quote or spoiler (dp) and the line height; [trimEnd] — none under the last block
+  /// (comments: the actions follow at once)
+  final double blockGap;
+  final double lineHeight;
+  final bool trimEnd;
+
   const HikkaMarkdownView({
     super.key,
     required this.source,
@@ -43,16 +49,19 @@ class HikkaMarkdownView extends StatefulWidget {
     this.maxLines,
     this.onLink,
     this.linkUnderline,
+    this.blockGap = 10,
+    this.lineHeight = 1.5,
+    this.trimEnd = false,
   });
 
   /// The text face of descriptions. The full view replaces the inherited text style, so the fallback is given here:
   /// otherwise a phone without Arial draws the opened text in a narrower font and it jumps
-  static TextStyle baseStyle({required double fontSize, required double scale, Color? color}) => TextStyle(
+  static TextStyle baseStyle({required double fontSize, required double scale, Color? color, double height = 1.5}) => TextStyle(
         fontFamily: 'Arial',
         fontFamilyFallback: const ['MikiSans'],
         color: color ?? uiTheme.textPrimary.withValues(alpha: 0.92),
         fontSize: fontSize * scale,
-        height: 1.5,
+        height: height,
       );
 
   /// The collapsed text: paragraphs and list items run together into one span; links read as plain text and do
@@ -85,6 +94,9 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
   late List<MdBlock> _blocks;
   final List<TapGestureRecognizer> _recognizers = [];
 
+  /// Inline spoilers (`||…||`) opened by a tap
+  final Set<int> _opened = {};
+
   @override
   void initState() {
     super.initState();
@@ -94,7 +106,10 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
   @override
   void didUpdateWidget(HikkaMarkdownView old) {
     super.didUpdateWidget(old);
-    if (old.source != widget.source) _blocks = HikkaMarkdown.parse(widget.source);
+    if (old.source != widget.source) {
+      _blocks = HikkaMarkdown.parse(widget.source);
+      _opened.clear();
+    }
   }
 
   @override
@@ -120,7 +135,7 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
   }
 
   /// The same face in both views
-  TextStyle get _base => HikkaMarkdownView.baseStyle(fontSize: widget.fontSize, scale: widget.scale, color: widget.color);
+  TextStyle get _base => HikkaMarkdownView.baseStyle(fontSize: widget.fontSize, scale: widget.scale, color: widget.color, height: widget.lineHeight);
 
   /// Line fragments → `TextSpan` (links get a tap recognizer)
   List<InlineSpan> _spans(List<MdSpan> spans, List<TapGestureRecognizer> sink) {
@@ -128,6 +143,23 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
       for (final s in spans)
         if (s.isBreak)
           const TextSpan(text: '\n')
+        else if (s.spoiler != 0 && !_opened.contains(s.spoiler))
+          // Hidden: the words' place under a plate; a tap opens all of this spoiler
+          () {
+            final recognizer = TapGestureRecognizer()..onTap = () => setState(() => _opened.add(s.spoiler));
+            sink.add(recognizer);
+            return TextSpan(
+              text: s.text,
+              recognizer: recognizer,
+              mouseCursor: SystemMouseCursors.click,
+              semanticsLabel: 'Спойлер',
+              style: TextStyle(
+                color: Colors.transparent,
+                fontWeight: s.bold ? FontWeight.bold : null,
+                background: Paint()..color = uiTheme.isLight ? const Color(0xFFC9C9CF) : const Color(0xFF4A4A52),
+              ),
+            );
+          }()
         else if (s.isLink)
           () {
             final recognizer = TapGestureRecognizer()..onTap = () => _open(s.url!);
@@ -158,8 +190,9 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
     ];
   }
 
-  Widget _block(MdBlock b, List<TapGestureRecognizer> sink) {
+  Widget _block(MdBlock b, List<TapGestureRecognizer> sink, {bool last = false}) {
     final scale = widget.scale;
+    final gap = last && widget.trimEnd ? 0.0 : widget.blockGap * scale;
     switch (b) {
       case MdParagraph():
         final size = switch (b.heading) {
@@ -168,7 +201,7 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
           _ => 1.1,
         };
         return Padding(
-          padding: EdgeInsets.only(bottom: 10 * scale),
+          padding: EdgeInsets.only(bottom: gap),
           child: Text.rich(
             TextSpan(
               style: b.heading > 0 ? _base.copyWith(fontSize: _base.fontSize! * size, fontWeight: FontWeight.bold, color: uiTheme.textPrimary) : null,
@@ -178,7 +211,7 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
         );
       case MdListItem():
         return Padding(
-          padding: EdgeInsets.only(bottom: 6 * scale, left: 4 * scale),
+          padding: EdgeInsets.only(bottom: last && widget.trimEnd ? 0 : 6 * scale, left: 4 * scale),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -189,7 +222,7 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
         );
       case MdQuote():
         return Padding(
-          padding: EdgeInsets.only(bottom: 10 * scale),
+          padding: EdgeInsets.only(bottom: gap),
           child: Container(
             padding: EdgeInsets.only(left: 12 * scale),
             decoration: BoxDecoration(border: Border(left: BorderSide(color: uiTheme.accentBorder, width: 3))),
@@ -201,7 +234,7 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
         );
       case MdSpoiler():
         return Padding(
-          padding: EdgeInsets.only(bottom: 10 * scale),
+          padding: EdgeInsets.only(bottom: gap),
           child: HikkaSpoilerBox(
             scale: scale,
             title: b.title,
@@ -225,7 +258,7 @@ class _HikkaMarkdownViewState extends State<HikkaMarkdownView> {
     if (lines != null) {
       return Text.rich(HikkaMarkdownView.collapsedSpan(_blocks, _base), maxLines: lines, overflow: TextOverflow.ellipsis);
     }
-    final children = [for (final b in _blocks) _block(b, _recognizers)];
+    final children = [for (var i = 0; i < _blocks.length; i++) _block(_blocks[i], _recognizers, last: i == _blocks.length - 1)];
     return DefaultTextStyle(
       style: _base,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: children),

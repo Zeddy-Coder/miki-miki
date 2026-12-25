@@ -1881,13 +1881,23 @@ class AppModalShell extends StatelessWidget {
   }
 }
 
-/// Left sidebar: header, navigation, footer.
+/// Left sidebar: header, navigation, footer. [rail] folds it into a narrow rail (icons with their labels under them).
 class AppSidebar extends StatelessWidget {
+  /// The narrow rail's width, dp (see [rail])
+  static const double railWidth = 84;
+
   final double scale;
   final Widget header;
   final List<Widget> children;
   final Widget? footer;
   final double width;
+
+  /// A narrow rail: the header and the items stand centred, the items being [AppNavItem.rail] (pass [railWidth])
+  final bool rail;
+
+  /// Around the header; by default a text header is set in a little from the left and spaced from the items
+  /// (a header made of [AppNavItem] tiles passes its own, so it lines up with the items)
+  final EdgeInsets? headerPadding;
 
   const AppSidebar({
     super.key,
@@ -1896,26 +1906,39 @@ class AppSidebar extends StatelessWidget {
     required this.children,
     this.footer,
     this.width = 220,
+    this.rail = false,
+    this.headerPadding,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: width * scale,
-      padding: EdgeInsets.symmetric(horizontal: 14 * scale, vertical: 20 * scale),
+      padding: EdgeInsets.symmetric(horizontal: (rail ? 6 : 14) * scale, vertical: 20 * scale),
       decoration: BoxDecoration(
         color: uiTheme.bgSidebar,
         border: Border(right: BorderSide(color: uiTheme.borderSubtle, width: 1.0)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: EdgeInsets.only(left: 10 * scale, bottom: 16 * scale),
-            child: header,
+      // The footer stays at the bottom while there is room; on a short screen (a phone in landscape) everything
+      // scrolls together and the footer follows the items, so no item is cut by it
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: headerPadding ?? EdgeInsets.only(left: rail ? 0 : 10 * scale, bottom: 16 * scale),
+              child: header,
+            ),
           ),
-          Expanded(child: ListView(padding: EdgeInsets.zero, children: children)),
-          if (footer != null) footer!,
+          SliverList(delegate: SliverChildListDelegate(children)),
+          if (footer != null)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [footer!],
+              ),
+            ),
         ],
       ),
     );
@@ -1948,25 +1971,129 @@ class AppNavGroupLabel extends StatelessWidget {
 
 class AppNavItem extends StatelessWidget {
   final double scale;
-  final IconData icon;
+
+  /// The item's icon; [leading] (a picture, e.g. an avatar) takes its place when given
+  final IconData? icon;
+  final Widget? leading;
   final String label;
+
+  /// A second, muted line under the label (only in the full menu)
+  final String? subtitle;
   final bool isSelected;
+
+  /// A short note on the right (only in the full menu, the rail has no room for it)
   final String? trailing;
   final VoidCallback onTap;
+
+  /// The rail look (the side menu folded, [AppSidebar.rail]): the icon with the label under it, centred
+  final bool rail;
+
+  /// A small accent dot on the icon: something waits there (an update, a download in progress)
+  final bool dot;
+
+  /// On the rail a long label shrinks a little to fit ("Завантаження"); off, it is cut with an ellipsis (a name)
+  final bool fitLabel;
 
   const AppNavItem({
     super.key,
     required this.scale,
-    required this.icon,
+    this.icon,
+    this.leading,
     required this.label,
     required this.onTap,
+    this.subtitle,
     this.isSelected = false,
     this.trailing,
-  });
+    this.rail = false,
+    this.dot = false,
+    this.fitLabel = true,
+  }) : assert(icon != null || leading != null);
+
+  Widget _icon(Color color, double size) {
+    final glyph = leading ?? Icon(icon, color: color, size: size);
+    if (!dot) return glyph;
+    final d = 8 * scale;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        glyph,
+        Positioned(
+          top: -d / 4,
+          right: -d / 3,
+          child: Container(
+            key: const ValueKey('nav-item-dot'),
+            width: d,
+            height: d,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: uiTheme.accentColor,
+              border: Border.all(color: uiTheme.bgSidebar, width: 1.5 * scale),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final r = uiTheme.borderRadius(10 * scale);
+    final Color fg = isSelected ? uiTheme.accentColor : uiTheme.textMuted;
+    final FontWeight weight = isSelected ? FontWeight.w600 : FontWeight.w400;
+    final railLabel = Text(
+      label,
+      maxLines: 1,
+      textAlign: TextAlign.center,
+      overflow: fitLabel ? null : TextOverflow.ellipsis,
+      style: TextStyle(fontFamily: 'Arial', color: fg, fontSize: 10.5 * scale, fontWeight: weight),
+    );
+    final Text title = Text(
+      label,
+      style: TextStyle(fontFamily: 'Arial', color: fg, fontSize: 12.5 * scale, fontWeight: weight),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final Widget body = rail
+        ? Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _icon(fg, 20 * scale),
+              SizedBox(height: 5 * scale),
+              // A long label ("Завантаження") shrinks a little rather than being cut
+              fitLabel ? FittedBox(fit: BoxFit.scaleDown, child: railLabel) : railLabel,
+            ],
+          )
+        : Row(
+            children: [
+              AppActivePillIndicator(isSelected: isSelected, scale: scale, color: uiTheme.accentColor),
+              SizedBox(width: 8 * scale),
+              _icon(fg, 17 * scale),
+              SizedBox(width: 10 * scale),
+              Expanded(
+                child: subtitle == null
+                    ? title
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          title,
+                          SizedBox(height: 2 * scale),
+                          Text(
+                            subtitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: 11 * scale),
+                          ),
+                        ],
+                      ),
+              ),
+              if (trailing != null)
+                Text(
+                  trailing!,
+                  style: TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: 11 * scale),
+                ),
+            ],
+          );
     return Padding(
       padding: EdgeInsets.only(bottom: 4 * scale),
       child: Material(
@@ -1983,8 +2110,8 @@ class AppNavItem extends StatelessWidget {
             child: AppAnimatedContainer(
             duration: AppAnim.fast,
             curve: AppAnim.easeOut,
-            height: 42 * scale,
-            padding: EdgeInsets.symmetric(horizontal: 10 * scale),
+            height: (rail ? 58 : subtitle != null ? 50 : 42) * scale,
+            padding: EdgeInsets.symmetric(horizontal: (rail ? 3 : 10) * scale),
             decoration: BoxDecoration(
               color: isSelected ? uiTheme.bgElevated : Colors.transparent,
               borderRadius: r,
@@ -1993,36 +2120,7 @@ class AppNavItem extends StatelessWidget {
                 width: 1.0,
               ),
             ),
-            child: Row(
-              children: [
-                AppActivePillIndicator(isSelected: isSelected, scale: scale, color: uiTheme.accentColor),
-                SizedBox(width: 8 * scale),
-                Icon(
-                  icon,
-                  color: isSelected ? uiTheme.accentColor : uiTheme.textMuted,
-                  size: 17 * scale,
-                ),
-                SizedBox(width: 10 * scale),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontFamily: 'Arial',
-                      color: isSelected ? uiTheme.accentColor : uiTheme.textMuted,
-                      fontSize: 12.5 * scale,
-                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (trailing != null)
-                  Text(
-                    trailing!,
-                    style: TextStyle(fontFamily: 'Arial', color: uiTheme.textDarkMuted, fontSize: 11 * scale),
-                  ),
-              ],
-            ),
+            child: body,
           ),
           ),
         ),

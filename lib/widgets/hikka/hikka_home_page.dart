@@ -22,6 +22,7 @@ import 'hikka_continue_card.dart';
 import 'hikka_common.dart';
 import 'hikka_page_kit.dart';
 import 'hikka_shelf.dart';
+import 'moon_extras.dart';
 import '../../utils/app_clock.dart';
 
 /// Miki Miki "Головна": a search bar with notifications, a thin calendar ticker, banners of current ongoing titles and shelves
@@ -177,6 +178,7 @@ class _HikkaHomePageState extends State<HikkaHomePage> {
           itemBuilder: (context, a) => HikkaAnimeCard(anime: a, scale: scale),
           onMore: () => HikkaNav.instance.openCatalog(ongoing),
         ),
+        MoonShelf(scale: scale, pad: pad, token: token),
         shelf('Анонси', 'Незабаром на Hikka', announced),
         shelf('Найпопулярніші', 'За кількістю оцінок', popular),
         shelf('Найкращі за оцінкою', 'За оцінками MyAnimeList', top),

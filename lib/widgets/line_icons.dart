@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 /// Line icons of the new design, drawn from the same SVG paths as the concepts (a 24 grid, a 1.6 line, round ends),
 /// where the icon font draws them differently: the title page, the main tabs, sheets and menus
 enum LineIcon {
+  moon(['M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z']),
   mic(['M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z', 'M5 11a7 7 0 0 0 14 0M12 18v3']),
   subtitles(['M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M7 15h4M14 15h3M7 11h2M12 11h5']),
   warning(['M12 4l9 16H3z', 'M12 10v4M12 17h.01']),

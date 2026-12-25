@@ -7,9 +7,12 @@ import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 import 'constants/app_identity.dart';
 import 'screens/player_screen.dart';
+import 'services/windows_links.dart';
 import 'services/app_diagnostics.dart';
 import 'services/app_log.dart';
 import 'services/backend_client.dart';
+import 'services/miki_account.dart';
+import 'services/miki_presence.dart';
 import 'services/app_updater.dart';
 import 'services/deep_links.dart';
 import 'services/downloads/download_manager.dart';
@@ -32,7 +35,7 @@ import 'utils/platform_info.dart';
 import 'widgets/app_ui_kit.dart';
 import 'widgets/app_zoom.dart';
 
-void main() async {
+void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   // Independent initializations run in parallel (window ↔ reading saved settings)
@@ -73,8 +76,11 @@ void main() async {
   PushNotifications.instance.start(); // Android: push about new episodes (works once the person turns it on)
   SettingsSync.instance.start(); // Settings, themes and positions of the Hikka account on every device
   unawaited(BackendClient.instance.refreshMoonKey()); // Moon key from the backend (in the background, without waiting)
+  unawaited(MikiAccount.instance.refresh()); // who is signed in to Miki Miki (the last known stays offline)
+  MikiPresenceService.instance.start(); // «online» and what plays, for those who may see it
 
   MediaControls.init(); // Windows: headphone / keyboard media keys
+  WindowsLinks.start(args); // Windows: miki:// links (the app their handler; one running app takes them)
 
   if (AppPlatform.isDesktop) {
     const WindowOptions windowOptions = WindowOptions(

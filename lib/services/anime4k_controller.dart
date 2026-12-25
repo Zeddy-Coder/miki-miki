@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -29,8 +30,13 @@ class Anime4kController extends ChangeNotifier {
   /// The repeated-frames filter is in mpv's chain now
   bool dedupOn = false;
 
-  /// This mpv has no such filter (its FFmpeg was built without it): not tried again until the app restarts
-  bool dedupMissing = false;
+  /// This mpv has no such filter (its FFmpeg was built without it): not tried again until the app restarts. Only the
+  /// app's own libmpv for Android has it; on Windows media_kit's has none, and trying it there crashed mpv as its
+  /// filter chain failed (the player shut, or stayed black), so it is not tried at all
+  bool dedupMissing = !hasDedupFilter;
+
+  /// Whether this platform's mpv has FFmpeg's mpdecimate (tests set it)
+  static bool hasDedupFilter = Platform.isAndroid;
 
   /// Shaders are currently attached to the engine
   bool applied = false;

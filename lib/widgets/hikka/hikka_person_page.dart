@@ -89,7 +89,7 @@ class _HikkaAnimeStaffPageState extends State<HikkaAnimeStaffPage> {
         key: ValueKey('staff-${s.person.slug}'),
         scale: scale,
         inset: pad,
-        leading: HikkaAvatar(url: s.person.image, size: 46 * scale, scale: scale),
+        leading: HikkaAvatar(url: s.person.image, size: 46 * scale, scale: scale, glyph: originalName(s.person.nameNative, s.person.nameEn)),
         title: s.person.name,
         subtitle: rolesOf(s),
         titleLines: 1,
@@ -286,7 +286,7 @@ class _HikkaPersonPageState extends State<HikkaPersonPage> {
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= hikkaWideBreakpoint;
         final posterW = wide ? hikkaHeaderPosterWidth(scale, wide: true) : 112 * scale;
-        final poster = SizedBox(width: posterW, child: HikkaPoster(url: p.image, scale: scale, radius: 14, aspect: 112 / 158, icon: Symbols.person_rounded));
+        final poster = SizedBox(width: posterW, child: HikkaPoster(url: p.image, scale: scale, radius: 14, aspect: 112 / 158, icon: Symbols.person_rounded, glyph: originalName(p.nameNative, p.nameEn)));
         return Padding(
           padding: EdgeInsets.fromLTRB(pad, 6 * scale, pad, 18 * scale),
           child: wide
